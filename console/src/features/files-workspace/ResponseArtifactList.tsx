@@ -130,6 +130,21 @@ function normalizedToolName(name: string): string {
 
 function targetForPath(path: string): FileTarget | null {
   const normalized = path.trim().replace(/\\/g, "/");
+  // Hub/runtime sandboxes use /workspace as the project root. Absolute
+  // /workspace/... paths must map to workspace downloads — the host
+  // /api/files/preview cannot see the sandbox mount, so treating them as
+  // attachments yields 404 and a silent "click does nothing".
+  const workspaceRootMatch = normalized.match(/^\/workspace\/+(.+)$/i);
+  if (workspaceRootMatch) {
+    const relative = workspaceRootMatch[1];
+    if (
+      relative &&
+      !relative.split("/").some((segment) => !segment || segment === "..")
+    ) {
+      return { source: "workspace", path: relative, root: "project" };
+    }
+  }
+
   // Absolute, `~` and Windows drive paths are resolved by the preview
   // endpoint, which expanduser()s and resolves them (app/routers/files.py).
   if (

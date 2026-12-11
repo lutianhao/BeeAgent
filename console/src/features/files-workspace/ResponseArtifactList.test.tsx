@@ -404,6 +404,32 @@ describe("ResponseArtifactList", () => {
     expect(screen.getByText("已发送")).toBeInTheDocument();
   });
 
+  it("maps sandbox /workspace absolute paths to project workspace targets", () => {
+    const listener = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", listener);
+    render(
+      <ResponseArtifactList
+        messages={successfulSendFile(
+          "/workspace/预案口径/deliverables/报告.docx",
+        )}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "报告.docx /workspace/预案口径/deliverables/报告.docx",
+      }),
+    );
+
+    const event = listener.mock.calls[0][0] as CustomEvent;
+    expect(event.detail.target).toEqual({
+      source: "workspace",
+      path: "预案口径/deliverables/报告.docx",
+      root: "project",
+    });
+    window.removeEventListener("qwenpaw:open-file-preview", listener);
+  });
+
   it("routes a ~ path to the attachment preview the backend expands", () => {
     // parseInternalFileLink would treat `~` as a workspace-relative segment;
     // the preview endpoint expanduser()s it instead, so it must reach the

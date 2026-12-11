@@ -42,6 +42,8 @@ export interface OpenFilePreviewContext {
   chatId?: string;
   projectDirOverride?: string;
   openPreview: (target: FileTarget, trigger: HTMLElement | null) => void;
+  /** Called when a non-previewable file cannot be downloaded. */
+  onDownloadError?: (error: unknown) => void;
 }
 
 /**
@@ -58,7 +60,10 @@ export function openFilePreviewOrDownload(
     return;
   }
   const url = resolveFileTargetDownloadUrl(target);
-  if (!url) return;
+  if (!url) {
+    ctx.onDownloadError?.(new Error("Download URL is empty"));
+    return;
+  }
   void downloadFileFromUrl(url, fileTargetBasename(target), {
     headers: {
       ...buildAuthHeaders(),
@@ -68,5 +73,7 @@ export function openFilePreviewOrDownload(
         : {}),
     },
     preferResponseFilename: true,
+  }).catch((error) => {
+    ctx.onDownloadError?.(error);
   });
 }

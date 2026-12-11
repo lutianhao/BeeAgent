@@ -1505,54 +1505,6 @@ export default function ChatPage() {
   }, [currentSessionFilesScopeKey, dispatchFilesDrawer]);
   const loopAvailableModes = useLoopStore((state) => state.availableModes);
 
-  useEffect(() => {
-    const openPreview = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        target: FileTarget;
-        trigger?: HTMLElement | null;
-      }>;
-      const target = customEvent.detail?.target;
-      if (!target) return;
-      openFilePreviewOrDownload(target, customEvent.detail.trigger ?? null, {
-        chatId: backendChatId,
-        projectDirOverride: pendingProjectDir,
-        openPreview: (nextTarget, trigger) =>
-          dispatchFilesDrawer({
-            type: "OPEN_PREVIEW",
-            target: nextTarget,
-            trigger,
-          }),
-      });
-    };
-    window.addEventListener("qwenpaw:open-file-preview", openPreview);
-    return () =>
-      window.removeEventListener("qwenpaw:open-file-preview", openPreview);
-  }, [backendChatId, dispatchFilesDrawer, pendingProjectDir]);
-
-  const handleInternalFileLink = useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
-      const element = event.target;
-      if (!(element instanceof Element)) return;
-      const anchor = element.closest<HTMLAnchorElement>("a[href]");
-      if (!anchor) return;
-      const target = parseInternalFileLink(anchor.getAttribute("href") ?? "");
-      if (!target) return;
-      event.preventDefault();
-      event.stopPropagation();
-      openFilePreviewOrDownload(target, anchor, {
-        chatId: backendChatId,
-        projectDirOverride: pendingProjectDir,
-        openPreview: (nextTarget, trigger) =>
-          dispatchFilesDrawer({
-            type: "OPEN_PREVIEW",
-            target: nextTarget,
-            trigger,
-          }),
-      });
-    },
-    [backendChatId, dispatchFilesDrawer, pendingProjectDir],
-  );
-
   const [isWideMode, setIsWideMode] = useState(getChatWideModePreference);
 
   useEffect(() => {
@@ -2170,6 +2122,57 @@ export default function ChatPage() {
     return sdkSessionAdapter.subscribe(scheduleReadyQueue);
   }, [sdkSessionAdapter, scheduleNextSend]);
   const { message } = useAppMessage();
+  const openFileTarget = useCallback(
+    (target: FileTarget, trigger: HTMLElement | null) => {
+      openFilePreviewOrDownload(target, trigger, {
+        chatId: backendChatId,
+        projectDirOverride: pendingProjectDir,
+        openPreview: (nextTarget, nextTrigger) =>
+          dispatchFilesDrawer({
+            type: "OPEN_PREVIEW",
+            target: nextTarget,
+            trigger: nextTrigger,
+          }),
+        onDownloadError: () => {
+          message.error(
+            t("files.downloadFailed", { defaultValue: "文件下载失败" }),
+          );
+        },
+      });
+    },
+    [backendChatId, dispatchFilesDrawer, message, pendingProjectDir, t],
+  );
+
+  useEffect(() => {
+    const openPreview = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        target: FileTarget;
+        trigger?: HTMLElement | null;
+      }>;
+      const target = customEvent.detail?.target;
+      if (!target) return;
+      openFileTarget(target, customEvent.detail.trigger ?? null);
+    };
+    window.addEventListener("qwenpaw:open-file-preview", openPreview);
+    return () =>
+      window.removeEventListener("qwenpaw:open-file-preview", openPreview);
+  }, [openFileTarget]);
+
+  const handleInternalFileLink = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const element = event.target;
+      if (!(element instanceof Element)) return;
+      const anchor = element.closest<HTMLAnchorElement>("a[href]");
+      if (!anchor) return;
+      const target = parseInternalFileLink(anchor.getAttribute("href") ?? "");
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openFileTarget(target, anchor);
+    },
+    [openFileTarget],
+  );
+
   const { approvals, setApprovals } = useApprovalContext();
   const [approvalRequests, setApprovalRequests] = useState<
     Map<string, ApprovalMessageData>
@@ -3075,18 +3078,9 @@ export default function ChatPage() {
           t("files.title"),
         artifactUrl: fileInfo.url,
       };
-      openFilePreviewOrDownload(target, null, {
-        chatId: backendChatId,
-        projectDirOverride: pendingProjectDir,
-        openPreview: (nextTarget, trigger) =>
-          dispatchFilesDrawer({
-            type: "OPEN_PREVIEW",
-            target: nextTarget,
-            trigger,
-          }),
-      });
+      openFileTarget(target, null);
     },
-    [backendChatId, dispatchFilesDrawer, pendingProjectDir, t],
+    [openFileTarget],
   );
 
   const openInlineFileReference = useCallback(
@@ -3122,24 +3116,9 @@ export default function ChatPage() {
         });
         return;
       }
-      openFilePreviewOrDownload(target, trigger, {
-        chatId: backendChatId,
-        projectDirOverride: pendingProjectDir,
-        openPreview: (nextTarget, nextTrigger) =>
-          dispatchFilesDrawer({
-            type: "OPEN_PREVIEW",
-            target: nextTarget,
-            trigger: nextTrigger,
-          }),
-      });
+      openFileTarget(target, trigger);
     },
-    [
-      backendChatId,
-      chatId,
-      dispatchFilesDrawer,
-      pendingProjectDir,
-      selectedAgent,
-    ],
+    [chatId, openFileTarget, selectedAgent],
   );
 
   // Shortcut key for voice recording (Ctrl+Shift+M or Cmd+Shift+M on Mac)

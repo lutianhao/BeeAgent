@@ -50,13 +50,14 @@ describe("openFilePreviewOrDownload", () => {
     expect(downloadFileFromUrl).not.toHaveBeenCalled();
   });
 
-  it("downloads non-previewable types without opening preview", () => {
+  it("downloads non-previewable types without opening preview", async () => {
     const openPreview = vi.fn();
     const target: FileTarget = {
       source: "attachment",
       path: "报告.docx",
       artifactUrl: "/api/files/preview/%E6%8A%A5%E5%91%8A.docx",
     };
+    vi.mocked(downloadFileFromUrl).mockResolvedValue(undefined);
     openFilePreviewOrDownload(target, null, {
       chatId: "c1",
       openPreview,
@@ -72,6 +73,25 @@ describe("openFilePreviewOrDownload", () => {
         }),
       }),
     );
+  });
+
+  it("reports download errors instead of failing silently", async () => {
+    const openPreview = vi.fn();
+    const onDownloadError = vi.fn();
+    vi.mocked(downloadFileFromUrl).mockRejectedValue(new Error("404"));
+    openFilePreviewOrDownload(
+      {
+        source: "workspace",
+        path: "out/report.docx",
+        root: "project",
+      },
+      null,
+      { openPreview, onDownloadError },
+    );
+    await vi.waitFor(() => {
+      expect(onDownloadError).toHaveBeenCalled();
+    });
+    expect(openPreview).not.toHaveBeenCalled();
   });
 
   it("resolves workspace download urls", () => {
