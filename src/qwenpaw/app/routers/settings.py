@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from ...agents.skill_system.registry import (
     set_builtin_skill_language_preference,
 )
-from ...constant import UPLOAD_MAX_SIZE_MB, WORKING_DIR
+from ...constant import UPLOAD_MAX_FILES, UPLOAD_MAX_SIZE_MB, WORKING_DIR
 from ...utils.io_utils import (
     get_path_lock,
     path_exists_async,
@@ -54,7 +54,7 @@ async def _save(data: dict) -> None:
 async def get_language() -> dict:
     async with get_path_lock(_SETTINGS_FILE):
         settings = await _load()
-    return {"language": settings.get("language", "en")}
+    return {"language": settings.get("language", "zh")}
 
 
 @router.put("/language", summary="Update UI language")
@@ -82,8 +82,11 @@ async def put_language(
 
 @router.get("/upload-limit", summary="Get upload size limit")
 async def get_upload_limit() -> dict:
-    """Return the configured upload size limit (MB), or null if unlimited."""
-    return {"upload_max_size_mb": UPLOAD_MAX_SIZE_MB}
+    """Return upload size (MB, null=unlimited) and max files per message."""
+    return {
+        "upload_max_size_mb": UPLOAD_MAX_SIZE_MB,
+        "upload_max_files": UPLOAD_MAX_FILES,
+    }
 
 
 # ─── Offload policy ───

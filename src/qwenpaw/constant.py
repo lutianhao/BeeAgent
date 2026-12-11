@@ -299,13 +299,24 @@ MEMORY_COMPACT_RATIO = EnvVarLoader.get_float(
 # When unset, CORS middleware is not applied.
 CORS_ORIGINS = EnvVarLoader.get_str("QWENPAW_CORS_ORIGINS", "").strip()
 
-# Upload size limit (MB).  None = no limit.
-UPLOAD_MAX_SIZE_MB: int | None = (
-    int(v)
-    if (v := EnvVarLoader.get_str("QWENPAW_UPLOAD_MAX_SIZE_MB", ""))
-    .strip()
-    .isdigit()
-    else None
+# Upload size limit (MB). Default 100; set QWENPAW_UPLOAD_MAX_SIZE_MB=0 for no limit.
+def _upload_max_size_mb() -> int | None:
+    raw = EnvVarLoader.get_str("QWENPAW_UPLOAD_MAX_SIZE_MB", "100").strip()
+    if raw in {"", "0"}:
+        return None
+    if raw.isdigit():
+        return int(raw)
+    return 100
+
+
+UPLOAD_MAX_SIZE_MB: int | None = _upload_max_size_mb()
+
+# Max files per chat attachment batch (single message). Default 10.
+UPLOAD_MAX_FILES: int = EnvVarLoader.get_int(
+    "QWENPAW_UPLOAD_MAX_FILES",
+    default=10,
+    min_value=1,
+    max_value=100,
 )
 
 # LLM API retry configuration

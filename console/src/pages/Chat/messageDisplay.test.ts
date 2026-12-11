@@ -200,6 +200,12 @@ describe("message display mode", () => {
     ).toEqual(["reasoning", "first", "tool", "last"]);
   });
 
+  it("keeps the same key across generating/finished so scroll position is preserved", () => {
+    expect(
+      getCollapsedStepRenderKey("reasoning", "text-only", "generating"),
+    ).toBe(getCollapsedStepRenderKey("reasoning", "text-only", "finished"));
+  });
+
   it("remounts collapsed steps when streaming enters the result phase", () => {
     const streamingKey = getCollapsedStepRenderKey(
       "reasoning",

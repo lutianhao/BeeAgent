@@ -10,7 +10,7 @@ interface ResponseArtifactListProps {
   messages: unknown;
 }
 
-type ArtifactChange = "created" | "modified" | "sent";
+type ArtifactChange = "sent";
 interface ResponseArtifact {
   id: string;
   name: string;
@@ -21,7 +21,6 @@ interface ResponseArtifact {
 
 const MIN_FILE_WIDTH = 320;
 const GRID_GAP = 8;
-const FILE_IO_TOOLS = new Set(["appendfile", "editfile", "writefile"]);
 const TOOL_INPUT_TYPES = new Set([
   "tool_call",
   "plugin_call",
@@ -224,11 +223,10 @@ function extractResponseArtifacts(messages: unknown): ResponseArtifact[] {
       firstString(callData, ["name"]) || firstString(item, ["name"]);
     const normalized = normalizedToolName(toolName);
 
-    if (normalized === SEND_FILE_TOOL) {
-      if (!hasDeliveredFile(resultData.output)) continue;
-    } else if (!FILE_IO_TOOLS.has(normalized)) {
-      continue;
-    }
+    // Only surface intentional deliveries. write/edit/append are working
+    // files (scripts, drafts) and must not appear as user-facing cards.
+    if (normalized !== SEND_FILE_TOOL) continue;
+    if (!hasDeliveredFile(resultData.output)) continue;
 
     const params =
       parsedRecord(callData.arguments) ??
@@ -253,15 +251,11 @@ function extractResponseArtifacts(messages: unknown): ResponseArtifact[] {
 }
 
 const CHANGE_LABEL_KEY: Record<ArtifactChange, string> = {
-  created: "files.artifactCreated",
-  modified: "files.artifactModified",
   sent: "files.artifactSent",
 };
 
-function artifactChange(toolName?: string): ArtifactChange {
-  const normalized = normalizedToolName(toolName ?? "");
-  if (normalized === SEND_FILE_TOOL) return "sent";
-  return normalized === "writefile" ? "created" : "modified";
+function artifactChange(_toolName?: string): ArtifactChange {
+  return "sent";
 }
 
 export default function ResponseArtifactList({

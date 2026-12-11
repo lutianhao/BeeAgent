@@ -154,10 +154,26 @@ export const DetailDrawer = memo(function DetailDrawer({
     (canDelist || canRelist || canListToOrg || canRestore || canDeleteListing);
   const showManageOps = isOrg && (canManage || canFeature);
 
+  const canSetPlatform =
+    Number(item?.stats?.cap_set_platform_visibility || 0) === 1;
+  const canMarkOrgOfficial =
+    Number(item?.stats?.cap_mark_org_official || 0) === 1 || canManage;
+  const listingKind = String(item?.stats?.listing_kind || "org");
+  const redactPlatformOfficialSource =
+    (listingKind === "platform_official" || listingKind === "platform") &&
+    !canManage &&
+    !canSetPlatform;
+
   useEffect(() => {
-    if (!item || !isBeeagentOrgSource(item.source)) {
+    if (!item || !isBeeagentOrgSource(item.source) || redactPlatformOfficialSource) {
       setFiles([]);
-      setFilesError("");
+      setFilesError(
+        redactPlatformOfficialSource
+          ? t("market.detail.officialSourceHidden", {
+              defaultValue: "平台官方技能源码仅对运营可见",
+            })
+          : "",
+      );
       setFilesLoading(false);
       return;
     }
@@ -186,13 +202,14 @@ export const DetailDrawer = memo(function DetailDrawer({
     return () => {
       cancelled = true;
     };
-  }, [item, t]);
+  }, [canManage, canSetPlatform, item, redactPlatformOfficialSource, t]);
 
   const patchOps = async (body: {
     category?: string;
     featured?: boolean;
     status?: "active" | "delisted";
-    visibility?: "personal" | "org" | "public";
+    visibility?: "personal" | "org" | "platform" | "public";
+    listing_kind?: string;
   }) => {
     if (!item || !isBeeagentOrgSource(item.source)) return;
     const skillId = parseOrgSkillIdFromUrl(item.source_url) || item.slug;
@@ -284,6 +301,7 @@ export const DetailDrawer = memo(function DetailDrawer({
     setShareBusy(true);
     try {
       const res = await hubApi.shareOrgSkill(skillId, {
+        make_platform: makePublic,
         make_public: makePublic,
       });
       const text = res.share_text || res.share_path;
@@ -424,7 +442,7 @@ export const DetailDrawer = memo(function DetailDrawer({
                     color={
                       visibilityKey === "personal"
                         ? "default"
-                        : visibilityKey === "public"
+                        : visibilityKey === "platform" || visibilityKey === "public"
                           ? "green"
                           : "blue"
                     }
@@ -432,8 +450,8 @@ export const DetailDrawer = memo(function DetailDrawer({
                   >
                     {visibilityKey === "personal"
                       ? "仅自己"
-                      : visibilityKey === "public"
-                        ? "公开"
+                      : visibilityKey === "platform" || visibilityKey === "public"
+                        ? "全平台"
                         : "组织内部"}
                   </Tag>
                 ) : null}
@@ -517,21 +535,57 @@ export const DetailDrawer = memo(function DetailDrawer({
                     style={{ width: 140 }}
                     value={
                       visibilityKey === "personal" ||
+                      visibilityKey === "platform" ||
                       visibilityKey === "public"
-                        ? visibilityKey
+                        ? visibilityKey === "public"
+                          ? "platform"
+                          : visibilityKey
                         : "org"
                     }
                     disabled={opsBusy}
                     options={[
                       { value: "personal", label: "仅自己" },
                       { value: "org", label: "组织内部" },
-                      { value: "public", label: "公开" },
+                      ...(canSetPlatform
+                        ? [{ value: "platform", label: "全平台" }]
+                        : []),
                     ]}
                     placeholder="可见性"
                     onChange={(value) =>
                       void patchOps({
-                        visibility: value as "personal" | "org" | "public",
+                        visibility: value as "personal" | "org" | "platform",
                       })
+                    }
+                  />
+                ) : null}
+                {canMarkOrgOfficial && !inRecycle ? (
+                  <Select
+                    size="small"
+                    style={{ width: 150 }}
+                    value={
+                      listingKind === "org_official" ||
+                      listingKind === "platform_official"
+                        ? listingKind
+                        : listingKind === "personal"
+                          ? "personal"
+                          : "org"
+                    }
+                    disabled={opsBusy}
+                    options={[
+                      { value: "org", label: "普通上架" },
+                      { value: "org_official", label: "组织官方" },
+                      ...(canSetPlatform
+                        ? [
+                            {
+                              value: "platform_official",
+                              label: "平台官方",
+                            },
+                          ]
+                        : []),
+                    ]}
+                    placeholder="货架类型"
+                    onChange={(value) =>
+                      void patchOps({ listing_kind: String(value) })
                     }
                   />
                 ) : null}

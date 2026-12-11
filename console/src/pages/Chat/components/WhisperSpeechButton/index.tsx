@@ -12,6 +12,10 @@ import { LoaderCircle as LoadingOutlined } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { agentApi, TranscriptionError } from "@/api/modules/agent";
 import { useUploadLimitStore } from "@/stores/uploadLimitStore";
+import {
+  classifyMicrophoneError,
+  showMicrophoneHelpModal,
+} from "./micHelp";
 
 const MAX_RECORDING_DURATION_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -147,8 +151,13 @@ const WhisperSpeechButton = forwardRef<
         setLoading(true);
         try {
           const result = await agentApi.transcribeAudio(blob);
-          if (result.text) {
-            onTranscription(result.text);
+          const text = result.text?.trim() ?? "";
+          if (text) {
+            onTranscription(text);
+          } else {
+            // Recording UI worked but nothing usable came back — usually a
+            // local mic / silence / wrong-device issue rather than a server bug.
+            showMicrophoneHelpModal(t, "empty");
           }
         } catch (err) {
           if (err instanceof TranscriptionError) {
@@ -166,9 +175,11 @@ const WhisperSpeechButton = forwardRef<
                 break;
               default:
                 message.error(t("chat.speech.transcriptionFailed"));
+                showMicrophoneHelpModal(t, "generic");
             }
           } else {
             message.error(t("chat.speech.transcriptionFailed"));
+            showMicrophoneHelpModal(t, "generic");
           }
           console.error("Transcription error:", err);
         } finally {
@@ -195,6 +206,7 @@ const WhisperSpeechButton = forwardRef<
     } catch (err) {
       console.error("Microphone access error:", err);
       message.error(t("chat.speech.microphoneError"));
+      showMicrophoneHelpModal(t, classifyMicrophoneError(err));
     }
   }, [onTranscription, t, loading, stopRecording]);
 

@@ -77,6 +77,21 @@
     align-self: flex-start;
   }
 }
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.listRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-bg, transparent);
+}
 .form {
   width: 100%;
   max-width: 600px;
@@ -97,6 +112,39 @@
   align-items: center;
   gap: 10px;
   font-size: 13px;
+}
+.stack {
+  display: grid;
+  gap: 10px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border) 80%, transparent);
+}
+.rowButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-border) 80%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  &[data-active="true"] {
+    border-color: var(--app-accent);
+    background: color-mix(in srgb, var(--app-accent) 10%, transparent);
+  }
+  small {
+    color: var(--app-text-secondary);
+  }
 }
 .tags {
   display: flex;

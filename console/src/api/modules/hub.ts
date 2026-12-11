@@ -326,10 +326,22 @@ export const hubApi = {
     request<void>(`/hub/runtimes/${runtimeId}`, { method: "DELETE" }),
   listUsers: (params: HubUserListParams = {}) =>
     request<HubPage<HubUser>>(listPath("/hub/admin/users", params)),
-  createUser: (username: string, password: string, role: HubUser["role"]) =>
-    request<HubUser>("/hub/admin/users", {
+  createUser: (
+    username: string,
+    password: string,
+    role: HubUser["role"],
+    rbacRoleIds?: string[],
+  ) =>
+    request<HubUser & { rbac_role_ids?: string[] }>("/hub/admin/users", {
       method: "POST",
-      body: JSON.stringify({ username, password, role }),
+      body: JSON.stringify({
+        username,
+        password,
+        role,
+        ...(rbacRoleIds !== undefined
+          ? { rbac_role_ids: rbacRoleIds }
+          : {}),
+      }),
     }),
   updateUser: (
     userId: string,
@@ -373,6 +385,16 @@ export const hubApi = {
   meEntitlements: () => request<HubEntitlements>("/hub/me/entitlements"),
   meConsoleProfile: () =>
     request<HubConsoleProfile>("/hub/me/console-profile"),
+  meOrganizations: () =>
+    request<{
+      organizations: Array<{
+        org_id: string;
+        name: string;
+        description?: string;
+        member_role: string;
+        assigned_at?: string;
+      }>;
+    }>("/hub/me/organizations"),
   listOrgSkills: (
     mine = false,
     opts?: {
@@ -466,7 +488,7 @@ export const hubApi = {
     request<HubOrgSkill>(`/hub/org-skills/${skillId}/restore`, {
       method: "POST",
     }),
-  shareOrgSkill: (skillId: string, opts?: { make_public?: boolean }) =>
+  shareOrgSkill: (skillId: string, opts?: { make_platform?: boolean; make_public?: boolean }) =>
     request<{
       skill_id: string;
       name?: string;
@@ -478,7 +500,7 @@ export const hubApi = {
       share_text: string;
     }>(`/hub/org-skills/${skillId}/share`, {
       method: "POST",
-      body: JSON.stringify({ make_public: Boolean(opts?.make_public) }),
+      body: JSON.stringify({ make_platform: Boolean(opts?.make_platform ?? opts?.make_public), make_public: Boolean(opts?.make_public) }),
     }),
 
   listOrgKbs: () =>
@@ -648,6 +670,15 @@ export interface HubEntitlements {
   is_hub_admin: boolean;
   roles: string[];
   permissions: string[];
+  org_ids?: string[];
+  admin_org_ids?: string[];
+  organizations?: Array<{
+    org_id: string;
+    name: string;
+    member_role: string;
+  }>;
+  allowed_skills?: string[];
+  allowed_tools?: string[];
 }
 
 export interface HubConsoleNav {
@@ -664,7 +695,11 @@ export interface HubConsoleFeatures {
   org_kb_write?: boolean;
   org_kb_manage?: boolean;
   hub_governance?: boolean;
+  org_governance?: boolean;
   advanced_workspace?: boolean;
+  platform_visibility?: boolean;
+  /** Customer-facing console: quieter defaults (approval OFF, no slash menu). */
+  restricted_customer?: boolean;
 }
 
 export interface HubConsoleProfile extends HubEntitlements {
@@ -692,13 +727,23 @@ export type HubOrgSkillCategory =
   | "other"
   | string;
 
+export type HubOrgSkillListingKind =
+  | "personal"
+  | "org"
+  | "org_official"
+  | "platform_official"
+  | "platform"
+  | string;
+
 export interface HubOrgSkill {
   skill_id: string;
   name: string;
   display_name: string;
   description: string;
   emoji: string;
-  visibility: "personal" | "org" | "public";
+  visibility: "personal" | "org" | "platform" | "public";
+  listing_kind?: HubOrgSkillListingKind;
+  org_id?: string;
   version_text: string;
   owner_user_id: string;
   owner_username: string;
@@ -727,6 +772,7 @@ export interface HubOrgSkill {
 export interface HubOrgSkillCapabilities {
   is_owner?: boolean;
   is_admin?: boolean;
+  is_org_admin?: boolean;
   can_publish_new?: boolean;
   can_update_version?: boolean;
   can_delist?: boolean;
@@ -742,6 +788,9 @@ export interface HubOrgSkillCapabilities {
   can_list_to_org?: boolean;
   can_make_personal?: boolean;
   can_restore?: boolean;
+  can_set_platform_visibility?: boolean;
+  can_mark_org_official?: boolean;
+  is_platform_visibility?: boolean;
 }
 
 export interface HubOrgSkillDetail extends HubOrgSkill {
@@ -753,7 +802,7 @@ export interface HubOrgSkillPublishBody {
   display_name?: string;
   description?: string;
   content_md: string;
-  visibility?: "personal" | "org" | "public";
+  visibility?: "personal" | "org" | "platform" | "public";
   emoji?: string;
   version_text?: string;
   changelog?: string;
@@ -762,7 +811,7 @@ export interface HubOrgSkillPublishBody {
 
 export interface HubOrgSkillZipPublishBody {
   file: File;
-  visibility?: "personal" | "org" | "public";
+  visibility?: "personal" | "org" | "platform" | "public";
   name?: string;
   display_name?: string;
   description?: string;
@@ -776,7 +825,9 @@ export interface HubOrgSkillOpsBody {
   category?: HubOrgSkillCategory;
   featured?: boolean;
   status?: "active" | "delisted";
-  visibility?: "personal" | "org" | "public";
+  visibility?: "personal" | "org" | "platform" | "public";
+  org_id?: string;
+  listing_kind?: HubOrgSkillListingKind;
 }
 
 /** 业务域：前半对齐官方专项，后半为通用创作/工具域（不必绑专家 Skill）。 */
@@ -826,7 +877,8 @@ export interface HubOrgKb {
   name: string;
   kb_type: string;
   description: string;
-  visibility: "org" | "public";
+  visibility: "personal" | "org" | "platform" | "public";
+  org_id?: string;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -863,7 +915,8 @@ export interface HubOrgKbCreateBody {
   name: string;
   kb_type?: string;
   description?: string;
-  visibility?: "org" | "public";
+  visibility?: "personal" | "org" | "platform" | "public";
+  org_id?: string;
 }
 
 export interface HubOrgKbSearchBody {

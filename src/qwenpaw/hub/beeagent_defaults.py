@@ -341,7 +341,9 @@ _OFFICIAL_SKILL_NAMES: tuple[str, ...] = (
     "weike-wenan",
     "yanlian-jiaoben",
     "shuju-chuli",
+    "quanshang-xinxi-fenlei",
     "yuqing-baogao",
+    "shijian-fenxi",
 )
 
 
@@ -450,3 +452,12 @@ def inject_deepseek_env(environment: dict[str, str]) -> None:
     api_key = _deepseek_api_key()
     if api_key:
         environment["DEEPSEEK_API_KEY"] = api_key
+    # BeeAgent chat attachment defaults (overridable via Hub process env).
+    environment.setdefault(
+        "QWENPAW_UPLOAD_MAX_SIZE_MB",
+        os.environ.get("QWENPAW_UPLOAD_MAX_SIZE_MB", "100"),
+    )
+    environment.setdefault(
+        "QWENPAW_UPLOAD_MAX_FILES",
+        os.environ.get("QWENPAW_UPLOAD_MAX_FILES", "10"),
+    )

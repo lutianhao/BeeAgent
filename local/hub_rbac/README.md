@@ -2,6 +2,8 @@
 
 在 QwenPaw Hub 上叠加业界常见的 **RBAC + 配额**，不替换原有 `admin`/`user` 布尔角色。
 
+多租户组织轴（汇银 / 台州等）与 RBAC 双轴独立：组织挂靠用 `hub_org_members`，能力用角色权限。详见 [`../docs/Hub多租户权限改造方案.md`](../docs/Hub多租户权限改造方案.md) 与 [`../docs/hub-permission-labels-zh.md`](../docs/hub-permission-labels-zh.md)。
+
 ## 迭代期：按用户重建同步
 
 声明式清单：[`user_sync_roster.yaml`](./user_sync_roster.yaml)
@@ -15,14 +17,18 @@
 
 当前账号与期望（详见 yaml）：
 
-| 用户 | 角色 | 同步刷新要点 |
-|------|------|----------------|
-| `admin` | Hub 超管 | 全量 Skills/工具；运营与审计自测 |
-| `lutianhao` | `bee.member` | 主测：市场发布/安装/分享/沙箱；装 `bank-yuqing-daily-docx` |
-| `tianmeng` | `bee.member` | 遂宁日报技能 owner；装同技能 |
-| `dengshan` | `bee.member` | 标准成员全量同步 |
-| `wangtao` | `bee.member` | 标准成员；装 `demo-org-skill` |
-| `chenyanan` | `bee.member` | 标准成员；装 `bank-yuqing-daily-docx` |
+| 用户 | 组织角色 | RBAC | 同步刷新要点 |
+|------|----------|------|----------------|
+| `admin` | （无组织） | Hub 超管旁路 | 全量 Skills/工具；运营与审计自测 |
+| `lutianhao` | 汇银 member | `bee.member` | 主测：市场发布/安装/分享/沙箱 |
+| `tianmeng` | 汇银 member | `bee.member` | 遂宁日报技能 owner |
+| `dengshan` | **汇银 admin** | `bee.member` | 组织管理员：成员 / RBAC / 配额 |
+| `wangtao` | **汇银 admin** | `bee.member` | 组织管理员；装 `demo-org-skill` |
+| `chenyanan` | 汇银 member | `bee.member` | 标准成员 |
+| `fengdailin` / `liunian` / `yuying` / `shangbin` | 汇银 member | `bee.member` | 标准成员 |
+| `xujin` | 汇银 member | `bee.member` | 已停用；roster 保底 |
+| `tzbank-admin` | **台州 admin** | `bee.member` | 台州组织管理员：成员 / RBAC / 配额 |
+| `tzbank` | 台州 member | `bank_taizhou` | 客户体验；无 KB/工作区入口（`nav.hide`） |
 
 改权限或加新用户：
 
@@ -33,33 +39,21 @@
 查看现状对照：
 
 ```bash
-python local/scripts/apply_user_sync_roster.py --dump
+python3 local/scripts/apply_user_sync_roster.py --dump
 ```
-
-## 借鉴的行业模型
-
-| 来源 | 借鉴点 |
-|------|--------|
-| RBAC (NIST / 云厂商 IAM) | 用户 ← 角色 ← 权限；权限为稳定字符串 |
-| Kubernetes RBAC | `resource:verb` / `resource:verb:name`；支持 `*` |
-| SaaS 配额 | 日调用次数、日 Token；与月度组织预算并存 |
-| 默认拒绝 + 管理员旁路 | 细粒度资源默认需授权；Hub `admin` 始终放行 |
 
 ## 权限字符串
 
 ```
 chat:use
 skill:use                 # 任意官方 skill
-skill:use:<skill_name>    # 如 skill:use:koujing-xiezhuan
-skill:use:*               # 同 skill:use
-tool:use                  # 任意可控 builtin 工具
-tool:use:<tool_name>      # 如 tool:use:web_search / web_fetch
-tool:use:*                # 同 tool:use
+skill:use:<skill_name>
+tool:use / tool:use:<name>
 org_skill:publish         # 发布/更新自己的组织技能
-org_skill:manage          # 运营货架（精选/代管）
+org_skill:manage          # 运营货架（精选/代管）；需组织作用域
 org_kb:use|write|manage
-rbac:manage               # 管理角色/配额（通常仅 admin）
-quota:bypass              # 不受日配额限制
+rbac:manage
+quota:bypass
 ```
 
 ## 内置角色
@@ -67,51 +61,31 @@ quota:bypass              # 不受日配额限制
 | role_id | 含义 |
 |---------|------|
 | `bee.member` | 默认可聊天 + 全部官方 Skill + 联网工具 + 组织技能发布 + KB 读写 |
-| `bee.restricted` | 仅 `chat:use`，无专项 Skill / 联网工具 |
-| `bee.operator` | member + `org_skill:manage` / KB manage / `rbac:manage` |
-| `custom.<user_id>` | 成员页勾选偏离模板时自动生成（迭代期尽量改回 roster 角色） |
+| `bee.restricted` | 仅 `chat:use` |
+| `bee.operator` | **已弃用**；请用组织 `member_role=admin` |
+| `custom.<user_id>` | 成员页勾选偏离模板时自动生成 |
 
-Hub 原生 `role=admin` **不依赖**上表，直接旁路全部检查。
+Hub 原生 `role=admin` **不依赖**上表，直接旁路全部检查，且不挂靠业务组织。
 
 ## 配额
 
-用户级（可空=继承组织默认）：
+解析顺序：用户覆盖 → **业务组织默认**（`beeagent_rbac_org_quota:<org_id>`）→ Hub 全局默认（`beeagent_rbac_defaults`）。
 
-- `daily_chat_limit`：每日对话请求次数（-1 不限）
-- `daily_token_limit`：每日 Token（-1 不限；与 Hub 月度组织预算叠加）
+- 超管：Hub 治理 → 组织默认
+- 组织管理员：`GET/PUT /api/hub/orgs/{org_id}/quota-defaults`（本组织治理 → 配额）
 
-组织默认写在 `hub_settings.beeagent_rbac_defaults`。
+## 回滚
+
+`HUB_ORG_SCOPED_ADMIN=0`：关闭组织作用域 manage 校验（回到全局 `org_skill:manage`）。默认开启。
 
 ## 管理 UI
 
-Hub 管理中心侧栏 → **权限控制**（admin）：
-
-- 成员：应用角色模板，或直接勾选 Skill / 工具
-- 角色：维护可复用模板
-- 组织默认：日对话/Token 上限与时区
-
-Console 临时改完后，请把结果回写到 `user_sync_roster.yaml`，否则下次 `sync-users` 会按清单覆盖。
-
-## 新账号默认模型 / 工具
-
-新创建用户的个人运行时在 **首次启动** 时会自动注入（需 Hub 进程已加载 `DEEPSEEK_API_KEY`）：
-
-- 模型：`deepseek` / `deepseek-flash`
-- 工具：`web_search`（provider=`deepseek`）、`web_fetch`
-
-也可：
-
-```bash
-./local/scripts/manage.sh provision-defaults
-./local/scripts/manage.sh sync-skills --force
-```
+- Hub 超管：用户 / 全局 RBAC / 组织 / 官方技能授权 / 审计
+- 组织管理员：侧栏「本组织治理」→ 成员 + 能力角色 + 配额；技能运营走技能市场
 
 ## API 摘要
 
-- `GET /api/hub/me/entitlements`
-- `GET/POST /api/hub/admin/rbac/roles`
-- `DELETE /api/hub/admin/rbac/roles/{role_id}`
-- `PUT /api/hub/admin/rbac/users/{user_id}/roles`
-- `GET /api/hub/admin/rbac/users/{user_id}/entitlements`
-- `GET/PUT /api/hub/admin/rbac/users/{user_id}/quota`
-- `GET/PUT /api/hub/admin/rbac/org-defaults`
+- `GET /api/hub/me/entitlements` / `GET /api/hub/me/console-profile`
+- `GET/PUT /api/hub/admin/rbac/*`（超管）
+- `GET/PUT /api/hub/orgs/{org_id}/members*`、`.../rbac/*`、`.../quota-defaults`
+- `GET/PUT /api/hub/admin/skill-org-grants`

@@ -148,7 +148,7 @@ export default function LoginPage() {
     setPendingCredentials(null);
   };
 
-  const isChinese = (i18n.resolvedLanguage || i18n.language || "en").startsWith(
+  const isChinese = (i18n.resolvedLanguage || i18n.language || "zh").startsWith(
     "zh",
   );
 

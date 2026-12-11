@@ -1,74 +1,81 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dropdown } from "antd";
+import type { MenuProps } from "antd";
 import {
   BookOpen,
   CircleDot,
   Cpu,
   Folder,
   Gauge,
-  Mic,
-  Paperclip,
   Plus,
   Settings,
-  Shield,
   Sparkles,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "./ComposerToolsMenu.module.less";
 
 const toolIcons = {
-  speech: Mic,
-  attach: Paperclip,
   loop: CircleDot,
   model: Cpu,
   context: Gauge,
   "skill-picker": Sparkles,
   "org-knowledge": BookOpen,
   "project-directory": Folder,
-  approval: Shield,
 };
+
+type ToolKind = keyof typeof toolIcons | "plugin";
 
 type Tool = {
   key: string;
-  kind: keyof typeof toolIcons | "plugin";
+  kind: ToolKind;
   label: string;
   value: string;
   button: HTMLButtonElement | null;
   disabled: boolean;
 };
 
-// Read the mounted controls when opening the menu. Their click handlers remain
-// the single owner of uploads, recording and the individual settings dialogs.
+const GROUP_ORDER = ["create", "knowledge", "other"] as const;
+type GroupId = (typeof GROUP_ORDER)[number];
+
+/** Only these belong in the + menu; outer toolbar keeps skill/approval/etc. */
+const TRAY_MENU_KINDS = new Set<ToolKind>([
+  "loop",
+  "model",
+  "context",
+  "org-knowledge",
+  "project-directory",
+]);
+
+function groupForKind(kind: ToolKind): GroupId {
+  if (kind === "loop" || kind === "model" || kind === "context") return "create";
+  if (kind === "org-knowledge" || kind === "project-directory")
+    return "knowledge";
+  return "other";
+}
+
+/** Read only tray-parked controls — no whole-toolbar fallback. */
 function readTools(bottom: HTMLElement): Tool[] {
-  const roots = bottom.querySelectorAll(
-    '[class$="-sender-prefix"], [data-composer-actions]',
+  const trayNodes = Array.from(
+    bottom.querySelectorAll<HTMLElement>('[data-composer-tray="true"]'),
   );
-  return Array.from(roots).flatMap((root) =>
-    Array.from(
-      root.querySelectorAll<HTMLElement>(
-        "[data-composer-responsive-item], [data-composer-context], button:not([data-composer-responsive-item] button):not([data-composer-context] button)",
-      ),
-    ).map((element, index) => {
-      const button =
-        element instanceof HTMLButtonElement
-          ? element
-          : element.querySelector<HTMLButtonElement>("button");
-      const kind =
-        element.dataset.composerResponsiveItem ||
-        (element.hasAttribute("data-composer-context")
-          ? "context"
-          : button?.dataset.composerTool ||
-            (Array.from(button?.classList ?? []).some((name) =>
-              name.endsWith("-sender-actions-btn"),
-            )
-              ? "speech"
-              : "plugin"));
-      const valueNode = element.querySelector(
-        "[data-composer-collapse-content]",
-      );
-      return {
+
+  return trayNodes.flatMap((element, index) => {
+    const button =
+      element instanceof HTMLButtonElement
+        ? element
+        : element.querySelector<HTMLButtonElement>("button");
+    const kind = (
+      element.dataset.composerResponsiveItem ||
+      (element.hasAttribute("data-composer-context")
+        ? "context"
+        : button?.dataset.composerTool || "plugin")
+    ) as ToolKind;
+    if (!TRAY_MENU_KINDS.has(kind)) return [];
+    const valueNode = element.querySelector("[data-composer-collapse-content]");
+    return [
+      {
         key: `${kind}-${index}`,
-        kind: kind as Tool["kind"],
+        kind,
         label:
           button?.getAttribute("aria-label") ||
           button?.textContent?.trim() ||
@@ -85,9 +92,9 @@ function readTools(bottom: HTMLElement): Tool[] {
           !button ||
           button.disabled ||
           button.getAttribute("aria-disabled") === "true",
-      };
-    }),
-  );
+      },
+    ];
+  });
 }
 
 export default function ComposerToolsMenu({
@@ -105,15 +112,65 @@ export default function ComposerToolsMenu({
       '[class$="-sender-content-bottom"]',
     );
     if (!bottom) return;
-    const observer = new MutationObserver(() => {
-      if (bottom.dataset.composerOverflow !== "true") setOpen(false);
-    });
-    observer.observe(bottom, {
-      attributes: true,
-      attributeFilter: ["data-composer-overflow"],
-    });
-    return () => observer.disconnect();
+    bottom.dataset.composerPlusTray = "true";
+    return () => {
+      delete bottom.dataset.composerPlusTray;
+    };
   }, []);
+
+  const menuItems = useMemo<MenuProps["items"]>(() => {
+    const grouped = new Map<GroupId, Tool[]>();
+    for (const tool of tools) {
+      const group = groupForKind(tool.kind);
+      const list = grouped.get(group) ?? [];
+      list.push(tool);
+      grouped.set(group, list);
+    }
+
+    const items: NonNullable<MenuProps["items"]> = [];
+    for (const group of GROUP_ORDER) {
+      const list = grouped.get(group);
+      if (!list?.length) continue;
+      if (items.length) items.push({ type: "divider" });
+      items.push({
+        type: "group",
+        label: t(`chat.composer.groups.${group}`, {
+          defaultValue:
+            group === "create"
+              ? "创作与模型"
+              : group === "knowledge"
+                ? "知识与工作区"
+                : "更多",
+        }),
+        children: list.map((tool) => {
+          const Icon =
+            tool.kind === "plugin" ? Settings : toolIcons[tool.kind] || Settings;
+          return {
+            key: tool.key,
+            disabled: tool.disabled,
+            icon: <Icon size={18} />,
+            label: (
+              <span className={styles.row}>
+                <span>
+                  {tool.kind === "plugin"
+                    ? tool.label
+                    : t(`chat.composer.menu.${tool.kind}`, {
+                        defaultValue: tool.label || tool.kind,
+                      })}
+                </span>
+                {tool.value && (
+                  <span className={styles.value} title={tool.value}>
+                    {tool.value}
+                  </span>
+                )}
+              </span>
+            ),
+          };
+        }),
+      });
+    }
+    return items;
+  }, [t, tools]);
 
   return (
     <Dropdown
@@ -131,28 +188,7 @@ export default function ComposerToolsMenu({
         setOpen(next);
       }}
       menu={{
-        items: tools.map((tool) => {
-          const Icon = tool.kind === "plugin" ? Settings : toolIcons[tool.kind];
-          return {
-            key: tool.key,
-            disabled: tool.disabled,
-            icon: <Icon size={18} />,
-            label: (
-              <span className={styles.row}>
-                <span>
-                  {tool.kind === "plugin"
-                    ? tool.label
-                    : t(`chat.composer.menu.${tool.kind}`)}
-                </span>
-                {tool.value && (
-                  <span className={styles.value} title={tool.value}>
-                    {tool.value}
-                  </span>
-                )}
-              </span>
-            ),
-          };
-        }),
+        items: menuItems,
         onClick: ({ key }) => {
           const tool = tools.find((item) => item.key === key);
           if (tool?.button?.isConnected && !tool.button.disabled)

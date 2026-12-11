@@ -6,6 +6,8 @@ export type Section =
   | "runtimes"
   | "users"
   | "rbac"
+  | "organizations"
+  | "org-governance"
   | "credentials"
   | "audit"
   | "settings";

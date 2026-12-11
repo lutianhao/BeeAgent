@@ -297,6 +297,7 @@ def set_user_overrides(
 
 
 def get_org_defaults(connection: sqlite3.Connection) -> dict[str, Any]:
+    """Hub-wide quota defaults (fallback when no business-org override)."""
     row = connection.execute(
         "SELECT value_json FROM hub_settings WHERE key = ?",
         ("beeagent_rbac_defaults",),
@@ -331,6 +332,93 @@ def set_org_defaults(
         ),
     )
     return current
+
+
+def _org_quota_settings_key(org_id: str) -> str:
+    return f"beeagent_rbac_org_quota:{org_id.strip()}"
+
+
+def get_business_org_quota(
+    connection: sqlite3.Connection,
+    org_id: str,
+) -> dict[str, Any] | None:
+    """Per-business-org quota defaults; None if unset (inherit Hub-wide)."""
+    oid = (org_id or "").strip()
+    if not oid:
+        return None
+    row = connection.execute(
+        "SELECT value_json FROM hub_settings WHERE key = ?",
+        (_org_quota_settings_key(oid),),
+    ).fetchone()
+    if row is None:
+        return None
+    data = json.loads(row["value_json"])
+    merged = dict(DEFAULT_ORG_QUOTA)
+    merged.update(data)
+    merged["org_id"] = oid
+    return merged
+
+
+def set_business_org_quota(
+    connection: sqlite3.Connection,
+    org_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    oid = (org_id or "").strip()
+    if not oid:
+        raise ValueError("org_id required")
+    now = utc_now()
+    current = get_business_org_quota(connection, oid) or dict(DEFAULT_ORG_QUOTA)
+    current.update(
+        {
+            k: v
+            for k, v in payload.items()
+            if k in {"daily_chat_limit", "daily_token_limit", "timezone"}
+        },
+    )
+    current.pop("org_id", None)
+    connection.execute(
+        "INSERT INTO hub_settings("
+        "key, value_json, schema_version, revision, updated_at) "
+        "VALUES (?, ?, 1, 1, ?) "
+        "ON CONFLICT(key) DO UPDATE SET "
+        "value_json = excluded.value_json, "
+        "revision = hub_settings.revision + 1, "
+        "updated_at = excluded.updated_at",
+        (
+            _org_quota_settings_key(oid),
+            json.dumps(current, ensure_ascii=False),
+            now,
+        ),
+    )
+    out = dict(current)
+    out["org_id"] = oid
+    return out
+
+
+def resolve_quota_defaults_for_user(
+    connection: sqlite3.Connection,
+    *,
+    org_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """User inherits first business-org quota if set, else Hub-wide defaults."""
+    hub = get_org_defaults(connection)
+    for oid in org_ids or []:
+        scoped = get_business_org_quota(connection, oid)
+        if scoped is not None:
+            merged = dict(hub)
+            merged.update(
+                {
+                    k: scoped[k]
+                    for k in ("daily_chat_limit", "daily_token_limit", "timezone")
+                    if k in scoped
+                },
+            )
+            merged["quota_org_id"] = oid
+            return merged
+    hub = dict(hub)
+    hub["quota_org_id"] = ""
+    return hub
 
 
 def get_user_quota_row(

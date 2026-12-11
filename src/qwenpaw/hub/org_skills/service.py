@@ -106,8 +106,14 @@ class OrgSkillsService:
         include_delisted: bool = False,
         include_deleted: bool = False,
         category: str | None = None,
+        viewer_org_ids: list[str] | None = None,
+        include_all_org_scopes: bool = False,
     ) -> list[dict[str, Any]]:
-        """Hub members see org+public (+ own personal); outsiders only public."""
+        """Hub members see org+public (+ own personal); outsiders only public.
+
+        Org-scoped skills (``visibility=org`` with non-empty ``org_id``) are
+        limited to ``viewer_org_ids`` unless ``include_all_org_scopes``.
+        """
         with self._connect() as connection:
             items = store.list_skills(
                 connection,
@@ -120,7 +126,36 @@ class OrgSkillsService:
                 include_delisted=include_delisted,
                 include_deleted=include_deleted,
                 category=category,
+                viewer_org_ids=viewer_org_ids,
+                include_all_org_scopes=include_all_org_scopes,
             )
+            # Platform shelf rows respect hub_skill_org_grants (same contract
+            # as official skills): restricted keys only for granted orgs.
+            if not include_all_org_scopes:
+                from ..skill_grants.store import filter_skill_keys_for_orgs
+                from ..skill_visibility import is_platform_visibility
+
+                platform_names = [
+                    str(item.get("name") or "")
+                    for item in items
+                    if is_platform_visibility(str(item.get("visibility") or ""))
+                ]
+                allowed_platform = set(
+                    filter_skill_keys_for_orgs(
+                        connection,
+                        [n for n in platform_names if n],
+                        org_ids=list(viewer_org_ids or []),
+                        is_hub_admin=False,
+                    ),
+                )
+                items = [
+                    item
+                    for item in items
+                    if not is_platform_visibility(
+                        str(item.get("visibility") or ""),
+                    )
+                    or str(item.get("name") or "") in allowed_platform
+                ]
             installs = store.list_installs_for_user(connection, user_id or "")
             install_counts = store.count_installs(
                 connection,
@@ -189,14 +224,32 @@ class OrgSkillsService:
         user_id: str,
         is_hub_member: bool,
         is_admin: bool = False,
+        viewer_org_ids: list[str] | None = None,
     ) -> None:
+        from ..skill_visibility import is_platform_visibility
+
         vis = str(skill.get("visibility") or "org")
         owner = str(skill.get("owner_user_id") or "")
-        if vis == "public":
+        if is_platform_visibility(vis):
             return
         if vis == "org":
-            if not is_hub_member and not is_admin:
+            if is_admin:
+                return
+            if not is_hub_member:
                 raise PermissionError("组织内部技能不可对外检索")
+            skill_org = str(skill.get("org_id") or "").strip()
+            # Unscoped legacy rows: owner only (no longer hub-wide).
+            if not skill_org:
+                if user_id and user_id == owner:
+                    return
+                raise PermissionError("该技能尚未绑定组织，仅发布者可见")
+            allowed = {
+                oid.strip()
+                for oid in (viewer_org_ids or [])
+                if isinstance(oid, str) and oid.strip()
+            }
+            if skill_org not in allowed and user_id != owner:
+                raise PermissionError("该技能仅所属组织成员可见")
             return
         if vis == "personal":
             if is_admin or (user_id and user_id == owner):
@@ -212,13 +265,15 @@ class OrgSkillsService:
         featured: bool | None = None,
         status: str | None = None,
         visibility: str | None = None,
+        org_id: str | None = None,
+        listing_kind: str | None = None,
     ) -> dict[str, Any]:
         if category is not None:
             category = self._normalize_category(category)
         if visibility is not None:
-            visibility = (visibility or "org").strip().lower()
-            if visibility not in {"org", "public", "personal"}:
-                raise ValueError("visibility 只能是 personal、org 或 public")
+            from ..skill_visibility import normalize_visibility
+
+            visibility = normalize_visibility(visibility, default="org")
         with self._connect() as connection:
             updated = store.update_skill_ops(
                 connection,
@@ -227,6 +282,8 @@ class OrgSkillsService:
                 featured=featured,
                 status=status,
                 visibility=visibility,
+                org_id=org_id,
+                listing_kind=listing_kind,
             )
         if updated is None:
             raise KeyError("skill not found")
@@ -298,6 +355,7 @@ class OrgSkillsService:
         version_text: str = "1.0",
         changelog: str = "",
         category: str = "other",
+        org_id: str = "",
         owner_user_id: str,
         owner_username: str,
     ) -> dict[str, Any]:
@@ -336,6 +394,7 @@ class OrgSkillsService:
             version_text=version_text,
             changelog=changelog,
             category=category,
+            org_id=org_id,
             owner_user_id=owner_user_id,
             owner_username=owner_username,
             bundle_bytes=bundle,
@@ -353,6 +412,7 @@ class OrgSkillsService:
         version_text: str = "1.0",
         changelog: str = "",
         category: str = "other",
+        org_id: str = "",
         owner_user_id: str,
         owner_username: str,
     ) -> dict[str, Any]:
@@ -415,6 +475,7 @@ class OrgSkillsService:
                 version_text=version_text,
                 changelog=changelog,
                 category=category,
+                org_id=org_id,
                 owner_user_id=owner_user_id,
                 owner_username=owner_username,
                 bundle_bytes=bundle,
@@ -510,6 +571,7 @@ class OrgSkillsService:
         force: bool = False,
         granted_permissions: set[str] | None = None,
         is_admin: bool = False,
+        viewer_org_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         skill = self.get(
             skill_id,
@@ -521,6 +583,7 @@ class OrgSkillsService:
             user_id=user_id,
             is_hub_member=is_hub_member,
             is_admin=is_admin,
+            viewer_org_ids=viewer_org_ids,
         )
         if skill["name"] in _RESERVED:
             raise ValueError("不允许安装为官方保留技能名")
@@ -731,47 +794,82 @@ class OrgSkillsService:
         bundle_bytes: bytes,
         changelog: str = "",
         category: str = "other",
+        org_id: str = "",
+        listing_kind: str = "",
     ) -> dict[str, Any]:
         """Create or update (owner-only) an org skill; refresh updated_at."""
         changelog = (changelog or "").strip()
         category = self._normalize_category(category)
+        scoped_org = (org_id or "").strip() if visibility == "org" else ""
         compat, allowed = self._extract_compatibility(content_md)
         allowed_json = json.dumps(allowed, ensure_ascii=False)
         with self._connect() as connection:
             existing = store.get_skill_by_name(connection, name)
             if existing is None:
-                skill_id = uuid.uuid4().hex
-                resolved_version = normalize_version(
-                    version_text,
-                    default="1.0.0",
+                # Soft-deleted rows still occupy UNIQUE(name). Same owner can
+                # republish by restoring; others get a clear conflict.
+                deleted = store.get_skill_by_name(
+                    connection,
+                    name,
+                    include_deleted=True,
                 )
-                path = self.bundle_path(skill_id)
-                path.write_bytes(bundle_bytes)
-                try:
-                    created = store.create_skill(
+                if deleted is not None and deleted.get("deleted_at"):
+                    if str(deleted["owner_user_id"]) != owner_user_id:
+                        raise ValueError(
+                            f"技能名已被占用（回收站中）: {name}",
+                        )
+                    restored = store.restore_soft_deleted_skill(
                         connection,
-                        skill_id=skill_id,
-                        name=name,
-                        display_name=display_name,
-                        description=description,
-                        emoji=emoji,
-                        visibility=visibility,
-                        content_md=content_md,
-                        version_text=resolved_version,
-                        owner_user_id=owner_user_id,
-                        owner_username=owner_username,
-                        has_bundle=True,
-                        changelog=changelog,
-                        category=category,
-                        compatibility=compat,
-                        allowed_tools=allowed_json,
+                        str(deleted["skill_id"]),
+                        actor_user_id=owner_user_id,
+                        is_admin=False,
+                        can_manage=False,
                     )
-                except Exception:
-                    path.unlink(missing_ok=True)
-                    raise
-                created["is_update"] = False
-                created["previous_version"] = None
-                return created
+                    existing = restored or store.get_skill_by_name(
+                        connection,
+                        name,
+                    )
+                else:
+                    skill_id = uuid.uuid4().hex
+                    resolved_version = normalize_version(
+                        version_text,
+                        default="1.0.0",
+                    )
+                    path = self.bundle_path(skill_id)
+                    path.write_bytes(bundle_bytes)
+                    try:
+                        created = store.create_skill(
+                            connection,
+                            skill_id=skill_id,
+                            name=name,
+                            display_name=display_name,
+                            description=description,
+                            emoji=emoji,
+                            visibility=visibility,
+                            content_md=content_md,
+                            version_text=resolved_version,
+                            owner_user_id=owner_user_id,
+                            owner_username=owner_username,
+                            has_bundle=True,
+                            changelog=changelog,
+                            category=category,
+                            compatibility=compat,
+                            allowed_tools=allowed_json,
+                            org_id=scoped_org,
+                            listing_kind=listing_kind,
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        path.unlink(missing_ok=True)
+                        raise ValueError(f"技能名已存在: {name}") from exc
+                    except Exception:
+                        path.unlink(missing_ok=True)
+                        raise
+                    created["is_update"] = False
+                    created["previous_version"] = None
+                    return created
+
+            if existing is None:
+                raise ValueError(f"技能名已存在: {name}")
 
             if str(existing["owner_user_id"]) != owner_user_id:
                 raise ValueError(f"技能名已存在: {name}")
@@ -802,6 +900,22 @@ class OrgSkillsService:
                 compatibility=compat,
                 allowed_tools=allowed_json,
             )
+            # Keep existing org scope unless publisher explicitly sets one
+            # while listing to org visibility.
+            next_org = scoped_org or (
+                str(existing.get("org_id") or "") if visibility == "org" else ""
+            )
+            if visibility != "org":
+                next_org = ""
+            if str(updated.get("org_id") or "") != next_org:
+                updated = (
+                    store.update_skill_ops(
+                        connection,
+                        skill_id,
+                        org_id=next_org,
+                    )
+                    or updated
+                )
             updated["is_update"] = True
             updated["previous_version"] = previous
             return updated
@@ -849,9 +963,9 @@ class OrgSkillsService:
         display_name = display_name.strip() or name
         description = (description or "").strip()
         content_md = (content_md or "").strip()
-        visibility = (visibility or "personal").strip().lower()
-        if visibility not in {"org", "public", "personal"}:
-            raise ValueError("visibility 只能是 personal、org 或 public")
+        from ..skill_visibility import normalize_visibility
+
+        visibility = normalize_visibility(visibility, default="personal")
         if not _NAME_RE.match(name):
             raise ValueError(
                 "技能名须为小写字母开头，仅含 a-z / 0-9 / -，长度 2–63",

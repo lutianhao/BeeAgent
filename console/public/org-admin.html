@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>组织管理 · 小蜜蜂 Hub</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f7fb;
+        --card: #fff;
+        --text: #1f2937;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --accent: #1668dc;
+        --danger: #dc2626;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+        background: linear-gradient(180deg, #eef4ff, var(--bg));
+        color: var(--text);
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 28px 20px 48px;
+      }
+      h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.03em; }
+      p.lead { margin: 0 0 20px; color: var(--muted); line-height: 1.6; }
+      .row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+      .grid { display: grid; grid-template-columns: 1.1fr 1.4fr; gap: 16px; }
+      @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+      }
+      .card h2 { margin: 0 0 12px; font-size: 16px; }
+      input, select, textarea, button {
+        font: inherit;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        padding: 10px 12px;
+      }
+      input, select, textarea { width: 100%; background: #fff; }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+        cursor: pointer;
+      }
+      button.secondary { background: #fff; color: var(--text); }
+      button.danger { background: #fff; color: var(--danger); border-color: #fecaca; }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      .org {
+        display: flex; justify-content: space-between; gap: 8px; align-items: center;
+        width: 100%; text-align: left; background: #fff; color: var(--text);
+        margin-bottom: 8px;
+      }
+      .org.active { border-color: var(--accent); background: #eff6ff; }
+      .member {
+        display: flex; justify-content: space-between; gap: 8px; align-items: center;
+        padding: 10px 0; border-bottom: 1px solid var(--line);
+      }
+      .muted { color: var(--muted); font-size: 13px; }
+      .err { color: var(--danger); white-space: pre-wrap; }
+      .ok { color: #047857; }
+      label { display: grid; gap: 6px; font-size: 13px; margin-bottom: 10px; }
+      code { font-size: 12px; background: #f3f4f6; padding: 2px 6px; border-radius: 6px; }
+      a.back { color: var(--accent); text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="/hub">← 返回 Hub</a>
+      <h1>组织管理</h1>
+      <p class="lead">
+        把账号归入业务组织。技能设为「组织可见」时，仅同组织成员 / 组织管理员（及 Hub 超管）能看到。
+      </p>
+      <div id="status" class="muted">加载中…</div>
+      <div class="grid" style="margin-top: 16px">
+        <section class="card">
+          <h2>组织列表</h2>
+          <div id="orgList"></div>
+          <hr style="border: none; border-top: 1px solid var(--line); margin: 16px 0" />
+          <h2>新建组织</h2>
+          <label>组织 ID<input id="orgId" placeholder="taizhou-bank" /></label>
+          <label>名称<input id="orgName" placeholder="台州银行" /></label>
+          <label>描述<textarea id="orgDesc" rows="2"></textarea></label>
+          <button id="createOrg">创建组织</button>
+        </section>
+        <section class="card">
+          <h2>组织成员 <span id="selectedLabel" class="muted"></span></h2>
+          <div class="row">
+            <select id="userSelect" style="flex: 1"></select>
+            <select id="roleSelect" style="width: 140px">
+              <option value="member">成员</option>
+              <option value="admin">组织管理员</option>
+            </select>
+            <button id="addMember">加入</button>
+          </div>
+          <div id="memberList" class="muted">请先选择左侧组织</div>
+        </section>
+      </div>
+    </main>
+    <script>
+      const statusEl = document.getElementById("status");
+      const orgListEl = document.getElementById("orgList");
+      const memberListEl = document.getElementById("memberList");
+      const selectedLabel = document.getElementById("selectedLabel");
+      const userSelect = document.getElementById("userSelect");
+      let selectedOrgId = null;
+      let orgs = [];
+      let users = [];
+      let members = [];
+
+      function token() {
+        return (
+          localStorage.getItem("qwenpaw_token") ||
+          localStorage.getItem("token") ||
+          localStorage.getItem("auth_token") ||
+          ""
+        );
+      }
+
+      async function api(method, path, body) {
+        const headers = { "Content-Type": "application/json" };
+        const t = token();
+        if (t) headers.Authorization = `Bearer ${t}`;
+        const res = await fetch(`/api/hub/${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const text = await res.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+        if (!res.ok) {
+          const detail = (data && data.detail) || text || res.statusText;
+          throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+        }
+        return data;
+      }
+
+      function setStatus(msg, ok) {
+        statusEl.className = ok === false ? "err" : ok ? "ok" : "muted";
+        statusEl.textContent = msg;
+      }
+
+      function renderOrgs() {
+        if (!orgs.length) {
+          orgListEl.innerHTML = `<p class="muted">还没有组织，请先创建。</p>`;
+          return;
+        }
+        orgListEl.innerHTML = orgs
+          .map(
+            (o) => `<button class="org ${selectedOrgId === o.org_id ? "active" : ""}" data-id="${o.org_id}">
+              <span><strong>${o.name}</strong><div class="muted"><code>${o.org_id}</code> · ${o.member_count || 0} 人</div></span>
+              <button class="danger" data-del="${o.org_id}">删除</button>
+            </button>`,
+          )
+          .join("");
+        orgListEl.querySelectorAll("button.org").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            if (e.target.dataset.del) return;
+            selectedOrgId = btn.dataset.id;
+            selectedLabel.textContent = `· ${selectedOrgId}`;
+            renderOrgs();
+            loadMembers();
+          });
+        });
+        orgListEl.querySelectorAll("[data-del]").forEach((btn) => {
+          btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.del;
+            if (!confirm(`删除组织 ${id}？`)) return;
+            try {
+              await api("DELETE", `admin/organizations/${id}`);
+              if (selectedOrgId === id) {
+                selectedOrgId = null;
+                selectedLabel.textContent = "";
+                memberListEl.textContent = "请先选择左侧组织";
+              }
+              await loadOrgs();
+              setStatus("已删除组织", true);
+            } catch (err) {
+              setStatus(err.message, false);
+            }
+          });
+        });
+      }
+
+      function renderMembers() {
+        if (!selectedOrgId) {
+          memberListEl.textContent = "请先选择左侧组织";
+          return;
+        }
+        if (!members.length) {
+          memberListEl.innerHTML = `<p class="muted">该组织还没有成员。</p>`;
+          return;
+        }
+        memberListEl.innerHTML = members
+          .map(
+            (m) => `<div class="member">
+              <span>${m.username || m.user_id}
+                <span class="muted">（${m.member_role === "admin" ? "组织管理员" : "成员"}）</span>
+              </span>
+              <button class="danger" data-rm="${m.user_id}">移出</button>
+            </div>`,
+          )
+          .join("");
+        memberListEl.querySelectorAll("[data-rm]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            try {
+              await api(
+                "DELETE",
+                `admin/organizations/${selectedOrgId}/members/${btn.dataset.rm}`,
+              );
+              await loadMembers();
+              await loadOrgs();
+              setStatus("已移出成员", true);
+            } catch (err) {
+              setStatus(err.message, false);
+            }
+          });
+        });
+      }
+
+      function renderUsers() {
+        const taken = new Set(members.map((m) => m.user_id));
+        userSelect.innerHTML = users
+          .filter((u) => !taken.has(u.user_id))
+          .map(
+            (u) =>
+              `<option value="${u.user_id}">${u.username} (${u.role})</option>`,
+          )
+          .join("");
+      }
+
+      async function loadOrgs() {
+        const data = await api("GET", "admin/organizations");
+        orgs = data.organizations || [];
+        renderOrgs();
+      }
+
+      async function loadMembers() {
+        if (!selectedOrgId) return;
+        const data = await api(
+          "GET",
+          `admin/organizations/${selectedOrgId}/members`,
+        );
+        members = data.members || [];
+        renderMembers();
+        renderUsers();
+      }
+
+      async function boot() {
+        try {
+          if (!token()) {
+            setStatus("未检测到登录 token，请先在 Hub 登录后再打开本页。", false);
+            return;
+          }
+          const page = await api("GET", "admin/users?page=1&page_size=200");
+          users = page.items || [];
+          await loadOrgs();
+          renderUsers();
+          setStatus(`已加载 ${orgs.length} 个组织、${users.length} 个账号`, true);
+        } catch (err) {
+          setStatus(err.message, false);
+        }
+      }
+
+      document.getElementById("createOrg").onclick = async () => {
+        try {
+          await api("POST", "admin/organizations", {
+            org_id: document.getElementById("orgId").value.trim().toLowerCase(),
+            name: document.getElementById("orgName").value.trim(),
+            description: document.getElementById("orgDesc").value.trim(),
+          });
+          document.getElementById("orgId").value = "";
+          document.getElementById("orgName").value = "";
+          document.getElementById("orgDesc").value = "";
+          await loadOrgs();
+          setStatus("组织已创建", true);
+        } catch (err) {
+          setStatus(err.message, false);
+        }
+      };
+
+      document.getElementById("addMember").onclick = async () => {
+        if (!selectedOrgId) {
+          setStatus("请先选择组织", false);
+          return;
+        }
+        try {
+          await api("PUT", `admin/organizations/${selectedOrgId}/members`, {
+            user_id: userSelect.value,
+            member_role: document.getElementById("roleSelect").value,
+          });
+          await loadMembers();
+          await loadOrgs();
+          setStatus("成员已加入", true);
+        } catch (err) {
+          setStatus(err.message, false);
+        }
+      };
+
+      boot();
+    </script>
+  </body>
+</html>

@@ -49,22 +49,41 @@ export function orgSkillCategoryLabel(category?: string | null): string {
 
 function visibilityLabel(visibility: string | undefined): string {
   if (visibility === "personal") return "仅自己";
-  if (visibility === "public") return "公开";
+  if (visibility === "platform" || visibility === "public") return "全平台";
   return "组织内部";
+}
+
+function listingKindLabel(kind: string | undefined): string {
+  if (kind === "org_official") return "组织官方";
+  if (kind === "platform_official" || kind === "platform") return "平台官方";
+  if (kind === "personal") return "个人";
+  return "组织上架";
 }
 
 export function orgSkillToMarketResult(skill: HubOrgSkill): MarketResult {
   const visKey =
-    skill.visibility === "personal" || skill.visibility === "public"
+    skill.visibility === "personal" || skill.visibility === "platform" || skill.visibility === "public"
       ? skill.visibility
       : "org";
+  const listingKind = String(skill.listing_kind || "").trim() || (
+    visKey === "personal"
+      ? "personal"
+      : visKey === "platform" || visKey === "public"
+        ? "platform_official"
+        : "org"
+  );
   const stats: Record<string, string | number> = {
     visibility: visibilityLabel(skill.visibility),
     visibility_key: visKey,
+    listing_kind: listingKind,
+    listing: listingKindLabel(listingKind),
     // Internal fields for update ownership / republish (hidden in detail rows).
     skill_name: skill.name,
     owner_user_id: skill.owner_user_id,
   };
+  if (skill.org_id) {
+    stats.org_id = skill.org_id;
+  }
   if (skill.updated_at) {
     stats.updated_at = skill.updated_at;
   }
@@ -139,6 +158,8 @@ export function orgSkillToMarketResult(skill: HubOrgSkill): MarketResult {
     stats.cap_list_to_org = flag(caps.can_list_to_org);
     stats.cap_make_personal = flag(caps.can_make_personal);
     stats.cap_restore = flag(caps.can_restore);
+    stats.cap_set_platform_visibility = flag(caps.can_set_platform_visibility);
+    stats.cap_mark_org_official = flag(caps.can_mark_org_official);
   }
   return {
     source: BEEAGENT_ORG_PROVIDER_KEY,

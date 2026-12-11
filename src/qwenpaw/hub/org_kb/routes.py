@@ -25,6 +25,7 @@ class CreateKbBody(BaseModel):
     kb_type: str = Field(default="koujing", max_length=32)
     description: str = Field(default="", max_length=2000)
     visibility: str = Field(default="org")
+    org_id: str = Field(default="", max_length=64)
 
 
 class SearchBody(BaseModel):
@@ -102,6 +103,47 @@ def org_kb_router(
             )
         return ctx
 
+    def _load_kb(kb_id: str) -> dict[str, Any]:
+        with service._connect() as connection:
+            from . import store as kb_store
+
+            kb = kb_store.get_kb(connection, kb_id)
+        if kb is None:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        return kb
+
+    def _load_kb_for_doc(doc_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        with service._connect() as connection:
+            from . import store as kb_store
+
+            doc = kb_store.get_doc(connection, doc_id)
+            if doc is None:
+                raise HTTPException(status_code=404, detail="文档不存在")
+            kb = kb_store.get_kb(connection, str(doc.get("kb_id") or ""))
+        if kb is None:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        return kb, doc
+
+    def _require_kb(
+        user,
+        action: OrgKbAction,
+        *,
+        kb: dict[str, Any],
+    ) -> AuthzContext:
+        ctx = _authz(user)
+        if not org_kb_allowed(
+            ctx,
+            action,
+            kb_org_id=str(kb.get("org_id") or ""),
+            kb_visibility=str(kb.get("visibility") or ""),
+            kb_created_by=str(kb.get("created_by") or ""),
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=f"缺少权限：{action.value}",
+            )
+        return ctx
+
     def _audit(
         user,
         ctx: AuthzContext,
@@ -121,21 +163,49 @@ def org_kb_router(
 
     @router.get("/api/hub/org-kb")
     def list_kbs(user=Depends(require_user)) -> dict[str, Any]:
-        _require(user, OrgKbAction.LIST)
+        ctx = _require(user, OrgKbAction.LIST)
         service.ensure_default_libraries(created_by=user.user_id)
-        return {"items": service.list_libraries()}
+        return {
+            "items": service.list_libraries(
+                viewer_org_ids=sorted(ctx.org_ids),
+                viewer_user_id=str(user.user_id or ""),
+                include_all_org_scopes=bool(ctx.is_admin),
+            ),
+        }
 
     @router.post("/api/hub/org-kb", status_code=201)
     def create_kb(body: CreateKbBody, user=Depends(require_user)) -> dict[str, Any]:
         ctx = _require(user, OrgKbAction.CREATE)
+        visibility = (body.visibility or "org").strip().lower()
+        if visibility == "public":
+            visibility = "platform"
+        org_id = (body.org_id or "").strip()
+        if visibility == "org" and not org_id and len(ctx.org_ids) == 1:
+            org_id = next(iter(ctx.org_ids))
+        if visibility == "personal":
+            org_id = ""
+        if visibility == "org" and org_id and not org_kb_allowed(
+            ctx,
+            OrgKbAction.CREATE,
+            kb_org_id=org_id,
+        ):
+            raise HTTPException(status_code=403, detail="不能在非本组织创建知识库")
+        if visibility == "platform" and not (
+            ctx.is_admin or "*" in ctx.permissions
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="仅平台超管可创建全平台可见知识库",
+            )
         try:
             created = service.create_library(
                 slug=body.slug,
                 name=body.name,
                 kb_type=body.kb_type,
                 description=body.description,
-                visibility=body.visibility,
+                visibility=visibility,
                 created_by=user.user_id,
+                org_id=org_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -144,7 +214,8 @@ def org_kb_router(
 
     @router.delete("/api/hub/org-kb/{kb_id}", status_code=204)
     def delete_kb(kb_id: str, user=Depends(require_user)) -> None:
-        ctx = _require(user, OrgKbAction.MANAGE)
+        kb = _load_kb(kb_id)
+        ctx = _require_kb(user, OrgKbAction.MANAGE, kb=kb)
         try:
             service.delete_library(kb_id)
         except KeyError as exc:
@@ -237,7 +308,8 @@ def org_kb_router(
 
     @router.get("/api/hub/org-kb/{kb_id}/export")
     def export_kb(kb_id: str, user=Depends(require_user)) -> Response:
-        ctx = _require(user, OrgKbAction.EXPORT)
+        kb = _load_kb(kb_id)
+        ctx = _require_kb(user, OrgKbAction.EXPORT, kb=kb)
         try:
             data, filename = service.export_library_zip(
                 kb_id,
@@ -256,7 +328,8 @@ def org_kb_router(
 
     @router.get("/api/hub/org-kb/{kb_id}/docs")
     def list_docs(kb_id: str, user=Depends(require_user)) -> dict[str, Any]:
-        ctx = _require(user, OrgKbAction.LIST)
+        kb = _load_kb(kb_id)
+        ctx = _require_kb(user, OrgKbAction.LIST, kb=kb)
         try:
             return {
                 "items": service.list_documents(
@@ -274,7 +347,8 @@ def org_kb_router(
         body: IngestTextBody,
         user=Depends(require_user),
     ) -> dict[str, Any]:
-        ctx = _require(user, OrgKbAction.WRITE_DOC)
+        kb = _load_kb(kb_id)
+        ctx = _require_kb(user, OrgKbAction.WRITE_DOC, kb=kb)
         try:
             created = service.ingest_text(
                 kb_id=kb_id,
@@ -308,7 +382,8 @@ def org_kb_router(
         effective_from: str = Form(default=""),
         effective_until: str = Form(default=""),
     ) -> dict[str, Any]:
-        ctx = _require(user, OrgKbAction.WRITE_DOC)
+        kb = _load_kb(kb_id)
+        ctx = _require_kb(user, OrgKbAction.WRITE_DOC, kb=kb)
         data = await file.read()
         try:
             created = service.upload_document(
@@ -340,7 +415,8 @@ def org_kb_router(
         body: PatchDocBody,
         user=Depends(require_user),
     ) -> dict[str, Any]:
-        ctx = _require(user, OrgKbAction.MANAGE)
+        kb, _doc = _load_kb_for_doc(doc_id)
+        ctx = _require_kb(user, OrgKbAction.MANAGE, kb=kb)
         try:
             updated = service.patch_document_meta(
                 doc_id,
@@ -357,7 +433,8 @@ def org_kb_router(
 
     @router.delete("/api/hub/org-kb/docs/{doc_id}", status_code=204)
     def delete_doc(doc_id: str, user=Depends(require_user)) -> None:
-        ctx = _require(user, OrgKbAction.DELETE_DOC)
+        kb, _doc = _load_kb_for_doc(doc_id)
+        ctx = _require_kb(user, OrgKbAction.DELETE_DOC, kb=kb)
         try:
             service.delete_document(doc_id)
         except KeyError as exc:
@@ -367,6 +444,19 @@ def org_kb_router(
     @router.post("/api/hub/org-kb/search")
     def search_kb(body: SearchBody, user=Depends(require_user)) -> dict[str, Any]:
         ctx = _require(user, OrgKbAction.SEARCH)
+        # When targeting a specific KB, enforce org/personal scope (IDOR guard).
+        if body.kb_id or body.kb_slug:
+            with service._connect() as connection:
+                from . import store as kb_store
+
+                target = None
+                if body.kb_id:
+                    target = kb_store.get_kb(connection, body.kb_id)
+                elif body.kb_slug:
+                    target = kb_store.get_kb_by_slug(connection, body.kb_slug)
+            if target is None:
+                raise HTTPException(status_code=404, detail="知识库不存在")
+            ctx = _require_kb(user, OrgKbAction.SEARCH, kb=target)
         bypass = org_kb_bypass_customer_acl(ctx)
         include_expired = bool(body.include_expired) and bypass
         try:

@@ -35,12 +35,14 @@ OFFICIAL_SKILLS = (
     "wangping-huashu",
     "shensu-chegao",
     "yuqing-yanpan",
+    "shijian-fenxi",
     "yuan-xiezhuan",
     "shiqian-pinggu",
     "paicha-fangan",
     "weike-wenan",
     "yanlian-jiaoben",
     "shuju-chuli",
+    "quanshang-xinxi-fenlei",
     "yuqing-baogao",
     "org-skill-ops",
 )
@@ -78,8 +80,11 @@ BUILTIN_ROLES: dict[str, dict] = {
         "system": True,
     },
     "bee.operator": {
-        "name": "业务管理员",
-        "description": "成员权限 + 组织技能/知识库管理 + RBAC/配额（非 Hub 超管）",
+        "name": "业务管理员（已弃用）",
+        "description": (
+            "已弃用：请改用组织成员 member_role=admin 做本组织治理。"
+            "保留仅为兼容历史绑定；不可再新分配。"
+        ),
         "permissions": [
             PERM_CHAT_USE,
             PERM_SKILL_USE_ALL,
@@ -93,7 +98,32 @@ BUILTIN_ROLES: dict[str, dict] = {
             PERM_QUOTA_BYPASS,
         ],
         "system": True,
+        "deprecated": True,
     },
+}
+
+# Chinese labels for permissions / roles (governance UI + docs).
+PERMISSION_LABELS_ZH: dict[str, str] = {
+    PERM_CHAT_USE: "对话",
+    PERM_SKILL_USE: "使用全部官方技能",
+    PERM_SKILL_USE_ALL: "使用全部官方技能",
+    PERM_TOOL_USE: "使用全部可控工具",
+    PERM_TOOL_USE_ALL: "使用全部可控工具",
+    PERM_ORG_SKILL_PUBLISH: "发布组织技能",
+    PERM_ORG_SKILL_MANAGE: "运营组织技能货架",
+    PERM_ORG_KB_USE: "检索组织知识库",
+    PERM_ORG_KB_WRITE: "写入组织知识库",
+    PERM_ORG_KB_MANAGE: "管理组织知识库",
+    PERM_RBAC_MANAGE: "管理角色与配额",
+    PERM_QUOTA_BYPASS: "不受日配额限制",
+}
+
+ROLE_LABELS_ZH: dict[str, str] = {
+    "bee.member": "成员",
+    "bee.restricted": "受限成员",
+    "bee.operator": "业务管理员（已弃用）",
+    "admin": "平台超级管理员",
+    "org_admin": "组织管理员",
 }
 
 DEFAULT_ORG_QUOTA = {

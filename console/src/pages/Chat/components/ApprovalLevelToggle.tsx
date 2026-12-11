@@ -48,6 +48,11 @@ interface ApprovalLevelToggleProps {
   runningConfigApprovalLevel: ToolExecutionLevel;
   /** Undefined while the decision model configuration is loading. */
   decisionModelConfigured?: boolean;
+  /**
+   * When set and no per-session localStorage override exists, use this as the
+   * session default (e.g. customer profiles default to OFF to avoid prompt spam).
+   */
+  preferredDefaultLevel?: ToolExecutionLevel;
   /** null = no session override, backend uses running-config */
   onChange?: (sessionOverride: ToolExecutionLevel | null) => void;
   compact?: boolean;
@@ -58,6 +63,7 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
   sessionId,
   runningConfigApprovalLevel,
   decisionModelConfigured,
+  preferredDefaultLevel,
   onChange,
   compact = false,
   className,
@@ -75,10 +81,19 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
     const saved = localStorage.getItem(storageKey(sessionId));
     if (saved && LEVELS.includes(saved as ToolExecutionLevel)) {
       setSessionLevel(saved as ToolExecutionLevel);
-    } else {
-      setSessionLevel(null);
+      return;
     }
-  }, [sessionId]);
+    if (
+      preferredDefaultLevel &&
+      LEVELS.includes(preferredDefaultLevel)
+    ) {
+      // Persist so subsequent turns in this chat stay quiet without re-prompting.
+      localStorage.setItem(storageKey(sessionId), preferredDefaultLevel);
+      setSessionLevel(preferredDefaultLevel);
+      return;
+    }
+    setSessionLevel(null);
+  }, [sessionId, preferredDefaultLevel]);
 
   const requestedLevel = sessionLevel ?? runningConfigApprovalLevel;
   const effectiveLevel =

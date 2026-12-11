@@ -39,6 +39,9 @@ class AdminUserCreateBody(CredentialsBody):
     """Administrator request for a managed account."""
 
     role: str = "user"
+    # Optional BeeAgent RBAC role ids (bee.member / custom templates, etc.).
+    # When omitted, first entitlements lookup still assigns bee.member default.
+    rbac_role_ids: list[str] | None = None
 
 
 class AdminUserPatchBody(BaseModel):

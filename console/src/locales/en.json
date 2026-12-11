@@ -3243,6 +3243,7 @@
     "exitFullscreen": "Exit fullscreen preview",
     "loadFailed": "Failed to load the file. Check that it is still in the primary working directory of the current agent workspace.",
     "previewUnavailable": "Preview is unavailable. Metadata and download remain available.",
+    "docxTextPreviewHint": "Text preview (layout, images, and rich formatting are omitted)",
     "mentionInChat": "Mention in Chat",
     "expandWorkspace": "Expand workspace",
     "openWorkspace": "Open workspace",
@@ -4328,7 +4329,7 @@
       "orgMarketChangelogPlaceholder": "Changelog for this version (optional)",
       "orgMarketChangelogUpdatePlaceholder": "Changelog for this version (recommended)",
       "orgMarketChangelogRecommended": "A changelog helps teammates understand what changed",
-      "orgMarketZipUpdateHint": "Upload a pack whose SKILL.md name is {{name}}; it will replace the current version.",
+      "orgMarketZipUpdateHint": "Upload a pack whose SKILL.md name is {{name}}. This replaces the org-market version and skill files. Copies already installed on runtimes are not auto-replaced; they show an “update” badge until synced. Active chats are unaffected.",
       "orgMarketVersionUpdateHint": "Leave blank to auto patch +1, or set an explicit version like 1.1.0.",
       "orgMarketCreateAlert": "Use a new skill name to create. Reusing a name you already published updates that skill instead of creating another.",
       "orgMarketUpdateAlert": "Updating “{{name}}” (current v{{version}}). The skill name is locked.",
@@ -4373,7 +4374,12 @@
         "yanlian-jiaoben": "Drill scripts",
         "shensu-chegao": "Appeal / takedown letters",
         "shuju-chuli": "Data processing",
-        "yuqing-baogao": "Report generation"
+        "quanshang-xinxi-fenlei": "Broker info classification",
+        "yuqing-baogao": "Report generation",
+        "shijian-fenxi": "Event analysis",
+        "yuqing-jianping": "Opinion brief",
+        "xinxishuxing-yanpan": "Attribute judgment",
+        "bank-yuqing-daily-docx": "Daily opinion report"
       },
       "hints": {
         "koujing-xiezhuan": "External messaging / talking-point cards",
@@ -4386,23 +4392,35 @@
         "yanlian-jiaoben": "Crisis drill / tabletop scripts",
         "shensu-chegao": "Appeal / takedown / complaint letters",
         "shuju-chuli": "Label uploaded Excel and deliver enriched workbook",
-        "yuqing-baogao": "Weekly / monthly / quarterly / yearly Word reports"
+        "quanshang-xinxi-fenlei": "Broker sentiment 4-way label / noise / scenes",
+        "yuqing-baogao": "Weekly / monthly / quarterly / yearly Word reports",
+        "shijian-fenxi": "Event review / spread features / media Q&A",
+        "yuqing-jianping": "Short opinion briefs",
+        "xinxishuxing-yanpan": "Sentiment / noise attribute judgment",
+        "bank-yuqing-daily-docx": "Daily opinion Word report"
       }
     },
     "composer": {
-      "tools": "Chat tools",
+      "tools": "More tools",
       "menu": {
         "speech": "Voice input",
         "attach": "Attach files",
         "loop": "Run mode",
         "model": "Model",
         "context": "Context",
-        "project-directory": "Directory",
-        "approval": "Approval"
+        "project-directory": "Workspace",
+        "approval": "Approval",
+        "skill-picker": "Skills",
+        "org-knowledge": "Enterprise knowledge"
       },
       "attach": "Attach files",
       "send": "Send message",
-      "stop": "Stop generating"
+      "stop": "Stop generating",
+      "groups": {
+        "create": "Create & model",
+        "knowledge": "Knowledge & workspace",
+        "other": "More"
+      }
     },
     "emptyOutputError": "The assistant returned an empty response.",
     "commands": {
@@ -4446,6 +4464,8 @@
       "tooltipNoMultimodal": "Documents upload normally; this model may not directly understand images or videos",
       "fileSizeLimit": "File size limit: {{limit}}MB",
       "fileSizeExceeded": "File size exceeds {{limit}}MB limit. Current file: {{size}}MB",
+      "fileCountLimit": "Up to {{limit}} files per message",
+      "fileCountExceeded": "You can attach at most {{limit}} files per message",
       "multimodalDisabled": "Current model does not support file upload",
       "multimodalWarning": "This model may not directly understand images/videos; documents can still be uploaded for agent analysis",
       "imageOnlyAccept": "Current model only supports image files",
@@ -4480,7 +4500,19 @@
       "transcriptionFailed": "Voice transcription failed",
       "microphoneError": "Could not access microphone",
       "fileTooLarge": "Recording file is too large ({{size}}MB). Maximum allowed: {{limit}}MB",
-      "recordingTooLong": "Recording exceeds duration limit ({{limit}}s)"
+      "recordingTooLong": "Recording exceeds duration limit ({{limit}}s)",
+      "micHelpTitle": "Microphone issue — check your device settings",
+      "micHelpPermissionTitle": "Microphone permission denied",
+      "micHelpDeviceTitle": "No usable microphone found",
+      "micHelpBusyTitle": "Microphone is unavailable",
+      "micHelpEmptyTitle": "No speech was recognized",
+      "micHelpIntro": "Recording or transcription failed. This is usually caused by local microphone permission, device, or input level. Try the steps below:",
+      "micHelpStepBrowser": "In the site permissions (padlock / site info near the address bar), allow Microphone, then refresh the page.",
+      "micHelpStepOs": "In system Privacy / Sound settings, allow the browser to use the microphone and make sure the input device is enabled.",
+      "micHelpStepDevice": "Confirm the correct default input device, and quit other apps that may lock the mic (meetings, recorders, etc.).",
+      "micHelpStepVolume": "Speak into the mic and check that the system input level moves. If it stays flat, check mute, volume, or the hardware connection.",
+      "micHelpEmptyHint": "Recording finished, but no text was produced. Speak louder if needed, and check the local microphone steps above.",
+      "micHelpOk": "Got it"
     },
     "search": {
       "title": "Search Chat",
@@ -4826,6 +4858,7 @@
       "overview": "System overview",
       "runtimes": "Runtimes",
       "users": "Users",
+      "organizations": "Organizations",
       "credentials": "Credentials",
       "audit": "Audit log",
       "settings": "System settings",
@@ -5139,7 +5172,12 @@
       "hint": "Use a temporary password with at least eight characters. The user can only access runtimes owned by their personal tenant.",
       "username": "Username",
       "temporaryPassword": "Temporary password",
-      "role": "Role",
+      "role": "Account type",
+      "roleHint": "Account type only separates Hub admin from ordinary accounts. Business access comes from RBAC roles below.",
+      "rbacRoles": "Access roles",
+      "rbacRolesHint": "Templates from Access control (including roles you created). Multi-select supported.",
+      "rbacRolesPlaceholder": "Select access roles",
+      "rbacRolesLoadFailed": "Could not load access roles. You can still create the account and assign roles later.",
       "submit": "Create account"
     },
     "credentialForm": {
@@ -5438,6 +5476,32 @@
         "passwordMemberOnly": "Only ordinary member passwords can be reset here.",
         "connectionDisabled": "The provider is disabled. Turn it on using the switch on its card before testing or setting a default model."
       }
+    },
+    "organizations": {
+      "title": "Organizations",
+      "description": "Assign accounts to business organizations. Skills listed as organization-visible are only shown to members/admins of that organization (and Hub admins).",
+      "create": "Create organization",
+      "list": "Organizations",
+      "members": "Members",
+      "empty": "No organizations yet. Create one, then add accounts.",
+      "selectHint": "Select an organization on the left to manage members.",
+      "memberCount": "{{count}} members",
+      "pickUser": "Pick account",
+      "addMember": "Add",
+      "removeMember": "Remove",
+      "removeMemberTitle": "Remove {{user}} from this organization?",
+      "noMembers": "No members in this organization yet.",
+      "roleMember": "Member",
+      "roleAdmin": "Org admin",
+      "orgId": "Organization ID",
+      "orgName": "Name",
+      "orgNamePlaceholder": "e.g. Taizhou Bank",
+      "orgDescription": "Description",
+      "required": "Organization ID and name are required",
+      "memberRequired": "Pick an account to add",
+      "deleteTitle": "Delete organization {{name}}?",
+      "deleteHint": "Memberships will be removed. Skills that already reference this org_id keep the id until updated.",
+      "saved": "Saved"
     },
     "rbac": {
       "title": "Access control",

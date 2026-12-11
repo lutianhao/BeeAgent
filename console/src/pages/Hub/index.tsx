@@ -22,6 +22,7 @@ import {
   Box,
   BrainCircuit,
   Boxes,
+  Building2,
   CircleStop,
   Gauge,
   HardDrive,
@@ -57,9 +58,15 @@ import {
   type HubSettings,
   type HubUser,
 } from "../../api/modules/hub";
+import {
+  governanceRequest,
+  type RbacRole,
+} from "../../api/modules/hubGovernance";
 import styles from "./index.module.less";
 import UserManagement from "./governance/UserManagement";
 import RbacManagement from "./governance/RbacManagement";
+import Organizations from "./governance/Organizations";
+import OrgGovernance from "./governance/OrgGovernance";
 import OrganizationBudget from "./governance/OrganizationBudget";
 import OrganizationModels from "./governance/OrganizationModels";
 import {
@@ -83,6 +90,8 @@ export default function HubPage() {
   const [me, setMe] = useState<HubUser | null>(null);
   const [health, setHealth] = useState<HubHealth | null>(null);
   const [overview, setOverview] = useState<HubOverview | null>(null);
+  const [adminOrgIds, setAdminOrgIds] = useState<string[]>([]);
+  const [canOrgGovernance, setCanOrgGovernance] = useState(false);
   const [section, setSection] = useState<Section>("overview");
   const [sectionTarget, setSectionTarget] = useState<string>();
   const navigate = (next: Section, target?: string) => {
@@ -127,6 +136,10 @@ export default function HubPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [runtimeModalOpen, setRuntimeModalOpen] = useState(false);
   const [userModalOpen, setUserModalOpen] = useState(false);
+  const [assignableRbacRoles, setAssignableRbacRoles] = useState<RbacRole[]>(
+    [],
+  );
+  const [rbacRolesLoading, setRbacRolesLoading] = useState(false);
   const [credentialModalOpen, setCredentialModalOpen] = useState(false);
   const [runtimeForm] = Form.useForm();
   const [userForm] = Form.useForm();
@@ -297,12 +310,28 @@ export default function HubPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([hubApi.me(), hubApi.getHealth()])
-      .then(async ([identity, runtimeHealth]) => {
+    Promise.all([
+      hubApi.me(),
+      hubApi.getHealth(),
+      hubApi.meConsoleProfile().catch(() => null),
+    ])
+      .then(async ([identity, runtimeHealth, profile]) => {
         if (cancelled) return;
         setMe(identity);
         setHealth(runtimeHealth);
-        if (identity.role !== "admin") {
+        const orgAdminIds = Array.isArray(profile?.admin_org_ids)
+          ? profile.admin_org_ids.map(String)
+          : [];
+        const orgGov = Boolean(
+          profile?.features?.org_governance || orgAdminIds.length,
+        );
+        setAdminOrgIds(orgAdminIds);
+        setCanOrgGovernance(orgGov);
+        if (identity.role === "admin") {
+          setSection("overview");
+        } else if (orgGov) {
+          setSection("org-governance");
+        } else {
           setSection("runtimes");
         }
       })
@@ -325,6 +354,8 @@ export default function HubPage() {
           : section === "users" && me?.role === "admin"
           ? loadUsers(1)
           : section === "rbac" && me?.role === "admin"
+          ? loadUsers(1)
+          : section === "organizations" && me?.role === "admin"
           ? loadUsers(1)
           : section === "credentials"
           ? loadCredentials(1)
@@ -509,13 +540,40 @@ export default function HubPage() {
     }
   };
 
+  const openCreateUserModal = useCallback(async () => {
+    setUserModalOpen(true);
+    setRbacRolesLoading(true);
+    try {
+      const payload = await governanceRequest<{ roles: RbacRole[] }>(
+        "admin/rbac/roles",
+      );
+      // Hide per-user ACL shells (custom.<userId>); keep reusable templates.
+      setAssignableRbacRoles(
+        (payload.roles || []).filter(
+          (role) => !role.role_id.startsWith("custom."),
+        ),
+      );
+    } catch {
+      setAssignableRbacRoles([]);
+      message.warning(t("hub.userForm.rbacRolesLoadFailed"));
+    } finally {
+      setRbacRolesLoading(false);
+    }
+  }, [message, t]);
+
   const createUser = async (values: {
     username: string;
     password: string;
     role: HubUser["role"];
+    rbac_role_ids?: string[];
   }) => {
     try {
-      await hubApi.createUser(values.username, values.password, values.role);
+      await hubApi.createUser(
+        values.username,
+        values.password,
+        values.role,
+        values.rbac_role_ids,
+      );
       setUserModalOpen(false);
       userForm.resetFields();
       await loadUsers(1);
@@ -581,9 +639,23 @@ export default function HubPage() {
             icon: Shield,
           },
           {
+            id: "organizations" as const,
+            label: t("hub.navigation.organizations"),
+            icon: Building2,
+          },
+          {
             id: "models" as const,
             label: t("hub.governance.models.title"),
             icon: BrainCircuit,
+          },
+        ]
+      : []),
+    ...(me?.role !== "admin" && canOrgGovernance
+      ? [
+          {
+            id: "org-governance" as const,
+            label: "本组织治理",
+            icon: Building2,
           },
         ]
       : []),
@@ -972,12 +1044,20 @@ export default function HubPage() {
                 state={userDisabled}
                 onState={setUserDisabled}
                 onPage={loadUsers}
-                onCreate={() => setUserModalOpen(true)}
+                onCreate={() => {
+                  void openCreateUserModal();
+                }}
                 onUpdate={updateUser}
               />
             )}
             {section === "rbac" && me?.role === "admin" && (
               <RbacManagement users={users.items} />
+            )}
+            {section === "org-governance" && canOrgGovernance && (
+              <OrgGovernance adminOrgIds={adminOrgIds} />
+            )}
+            {section === "organizations" && me?.role === "admin" && (
+              <Organizations users={users.items} />
             )}
             {section === "credentials" && (
               <section>
@@ -1215,7 +1295,7 @@ export default function HubPage() {
         <Form
           form={userForm}
           layout="vertical"
-          initialValues={{ role: "user" }}
+          initialValues={{ role: "user", rbac_role_ids: ["bee.member"] }}
           onFinish={createUser}
         >
           <Form.Item
@@ -1235,12 +1315,33 @@ export default function HubPage() {
           >
             <Input.Password />
           </Form.Item>
-          <Form.Item label={t("hub.userForm.role")} name="role">
+          <Form.Item
+            label={t("hub.userForm.role")}
+            name="role"
+            extra={t("hub.userForm.roleHint")}
+          >
             <Select
               options={[
                 { value: "user", label: t("hub.roles.user") },
                 { value: "admin", label: t("hub.roles.admin") },
               ]}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t("hub.userForm.rbacRoles")}
+            name="rbac_role_ids"
+            extra={t("hub.userForm.rbacRolesHint")}
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              loading={rbacRolesLoading}
+              placeholder={t("hub.userForm.rbacRolesPlaceholder")}
+              options={assignableRbacRoles.map((role) => ({
+                value: role.role_id,
+                label: `${role.name} (${role.role_id})`,
+              }))}
+              optionFilterProp="label"
             />
           </Form.Item>
           <Button type="primary" htmlType="submit" block>

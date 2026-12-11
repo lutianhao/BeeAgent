@@ -15,6 +15,31 @@ const HEADER_SELECTOR =
 const MESSAGE_SCROLL_SELECTOR =
   '[class*="chat-anywhere-message-list-bubble-scroll"]';
 
+function captureScrollAnchor(root: HTMLElement | null): {
+  previousTop: number;
+  scroller: HTMLElement;
+} | null {
+  const header = root?.querySelector(HEADER_SELECTOR);
+  if (!header) return null;
+  const scroller = header.closest<HTMLElement>(MESSAGE_SCROLL_SELECTOR);
+  if (!scroller) return null;
+  return {
+    previousTop: header.getBoundingClientRect().top,
+    scroller,
+  };
+}
+
+function restoreScrollAnchor(
+  root: HTMLElement | null,
+  previousTop: number,
+  scroller: HTMLElement,
+): void {
+  const header = root?.querySelector(HEADER_SELECTOR);
+  if (!header) return;
+  const topDelta = header.getBoundingClientRect().top - previousTop;
+  if (Math.abs(topDelta) > 0.5) scroller.scrollTop += topDelta;
+}
+
 /**
  * Adds destroy-on-close semantics to the vendor Accordion.
  *
@@ -30,21 +55,33 @@ export default function LazyAccordion({
 }: LazyAccordionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const rootRef = useRef<HTMLDivElement>(null);
-  const pendingHeaderTopRef = useRef<number | null>(null);
-  const pendingScrollerRef = useRef<HTMLElement | null>(null);
+  const pendingAnchorRef = useRef<{
+    previousTop: number;
+    scroller: HTMLElement;
+  } | null>(null);
+  const defaultOpenRef = useRef(defaultOpen);
 
   useLayoutEffect(() => {
-    const previousTop = pendingHeaderTopRef.current;
-    const scroller = pendingScrollerRef.current;
-    pendingHeaderTopRef.current = null;
-    pendingScrollerRef.current = null;
-    if (previousTop === null || !scroller) return;
-
-    const header = rootRef.current?.querySelector(HEADER_SELECTOR);
-    if (!header) return;
-    const topDelta = header.getBoundingClientRect().top - previousTop;
-    if (Math.abs(topDelta) > 0.5) scroller.scrollTop += topDelta;
+    const pending = pendingAnchorRef.current;
+    pendingAnchorRef.current = null;
+    if (!pending) return;
+    restoreScrollAnchor(
+      rootRef.current,
+      pending.previousTop,
+      pending.scroller,
+    );
   }, [open]);
+
+  // When a turn finishes, presentation.defaultOpen flips to false. Keep the
+  // same React instance (stable key) and collapse with scroll compensation so
+  // the message list does not jump to the first turn.
+  useLayoutEffect(() => {
+    if (defaultOpenRef.current === defaultOpen) return;
+    defaultOpenRef.current = defaultOpen;
+    if (defaultOpen || !open) return;
+    pendingAnchorRef.current = captureScrollAnchor(rootRef.current);
+    setOpen(false);
+  }, [defaultOpen, open]);
 
   const handleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element)) return;
@@ -58,10 +95,7 @@ export default function LazyAccordion({
       header !== event.currentTarget.querySelector(HEADER_SELECTOR)
     )
       return;
-    pendingHeaderTopRef.current = header.getBoundingClientRect().top;
-    pendingScrollerRef.current = header.closest<HTMLElement>(
-      MESSAGE_SCROLL_SELECTOR,
-    );
+    pendingAnchorRef.current = captureScrollAnchor(event.currentTarget);
     setOpen((current) => !current);
   }, []);
 

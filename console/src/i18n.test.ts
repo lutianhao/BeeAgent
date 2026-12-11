@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The write side (LanguageSwitcher → localStorage) is covered by
 // LanguageSwitcher.test.tsx; this covers the READ side at startup.
 //
-// i18n reads `localStorage("language") || navigator.language || "en"` at
-// module load, so each case re-imports the module fresh.
+// i18n reads `localStorage("language") || "zh"` at module load, so each
+// case re-imports the module fresh.
 // ---------------------------------------------------------------------------
 
 async function freshI18n() {
@@ -40,18 +40,16 @@ describe("i18n initial language (#1604)", () => {
     expect(i18n.t("common.loading")).toBe("加载中...");
   });
 
-  it("falls back to navigator.language when nothing is persisted", async () => {
-    const spy = vi.spyOn(navigator, "language", "get").mockReturnValue("ja-JP");
+  it("defaults to zh when nothing is persisted (ignores navigator language)", async () => {
+    const spy = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
 
     const i18n = await freshI18n();
     if (!i18n.isInitialized) {
       await new Promise((resolve) => i18n.on("initialized", resolve));
     }
 
-    // ja-JP resolves into the Japanese bundle (nonExplicitSupportedLngs)
-    expect(i18n.language).toBe("ja-JP");
-    expect(i18n.language.startsWith("ja")).toBe(true);
-    expect(i18n.t("common.loading")).toBe("読み込み中...");
+    expect(i18n.language).toBe("zh");
+    expect(i18n.t("common.loading")).toBe("加载中...");
     spy.mockRestore();
   });
 
@@ -71,10 +69,11 @@ describe("i18n initial language (#1604)", () => {
     const loader = vi
       .spyOn(mod.localeLoaders, "zh")
       .mockRejectedValueOnce(new Error("network error"))
-      .mockResolvedValueOnce({ common: { loading: "加载中..." } });
+      // Partial locale stub — only assert the retried key we care about.
+      .mockResolvedValueOnce({ common: { loading: "加载中..." } } as never);
 
     await expect(mod.loadLocale("zh")).rejects.toThrow("network error");
-    await expect(mod.loadLocale("zh")).resolves.toEqual({
+    await expect(mod.loadLocale("zh")).resolves.toMatchObject({
       common: { loading: "加载中..." },
     });
     expect(loader).toHaveBeenCalledTimes(2);
@@ -118,16 +117,14 @@ describe("i18n initial language (#1604)", () => {
     );
   });
 
-  it("defaults to en when neither localStorage nor navigator gives a language", async () => {
-    const spy = vi.spyOn(navigator, "language", "get").mockReturnValue("xx-XX");
-
+  it("defaults to zh when localStorage is empty", async () => {
     const i18n = await freshI18n();
     if (!i18n.isInitialized) {
       await new Promise((resolve) => i18n.on("initialized", resolve));
     }
 
-    expect(i18n.language).toBe("en");
-    spy.mockRestore();
+    expect(i18n.language).toBe("zh");
+    expect(i18n.t("common.loading")).toBe("加载中...");
   });
 });
 

@@ -104,13 +104,43 @@ class RbacService:
                 is_hub_admin,
                 denied=denied,
             )
-            quota = self._effective_quota(connection, user_id, permissions)
+            # Business-org membership (peer tenants) — independent of Hub admin.
+            from ..organizations import store as org_store
+
+            org_store.ensure_organizations_schema(connection)
+            memberships = (
+                []
+                if is_hub_admin
+                else org_store.list_user_orgs(connection, user_id)
+            )
+            org_ids = [m["org_id"] for m in memberships]
+            admin_org_ids = [
+                m["org_id"]
+                for m in memberships
+                if str(m.get("member_role") or "") == "admin"
+            ]
+            quota = self._effective_quota(
+                connection,
+                user_id,
+                permissions,
+                org_ids=org_ids,
+            )
             today = self._today(quota.get("timezone") or "Asia/Shanghai")
             # BeeAgent personal runtimes usually call providers directly, so
             # Hub model-gateway token ledgers stay empty. Mirror today's
             # absolute totals from the runtime token_usage.json into RBAC.
             self._sync_runtime_tokens(connection, user_id, today)
             usage = store.get_usage(connection, user_id, today)
+            # Org-axis distribution for platform-official skills.
+            from ..skill_grants import store as skill_grants_store
+
+            skill_grants_store.ensure_skill_grants_schema(connection)
+            allowed_skills = skill_grants_store.filter_skill_keys_for_orgs(
+                connection,
+                allowed_skills,
+                org_ids=org_ids,
+                is_hub_admin=is_hub_admin,
+            )
             connection.commit()
             return {
                 "user_id": user_id,
@@ -122,6 +152,9 @@ class RbacService:
                 "quota": quota,
                 "usage_today": usage,
                 "usage_date": today,
+                "organizations": memberships,
+                "org_ids": org_ids,
+                "admin_org_ids": admin_org_ids,
             }
 
     def _allowed_skills(
@@ -177,8 +210,19 @@ class RbacService:
         connection: sqlite3.Connection,
         user_id: str,
         permissions: set[str],
+        *,
+        org_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        org = store.get_org_defaults(connection)
+        if org_ids is None:
+            from ..organizations import store as org_store
+
+            org_store.ensure_organizations_schema(connection)
+            memberships = org_store.list_user_orgs(connection, user_id)
+            org_ids = [m["org_id"] for m in memberships]
+        org = store.resolve_quota_defaults_for_user(
+            connection,
+            org_ids=org_ids,
+        )
         row = store.get_user_quota_row(connection, user_id)
         inherit = True if row is None else bool(row["inherit_org_defaults"])
         daily_chat = org.get("daily_chat_limit", -1)
@@ -193,6 +237,7 @@ class RbacService:
             "daily_token_limit": daily_token,
             "timezone": org.get("timezone") or "Asia/Shanghai",
             "inherit_org_defaults": inherit,
+            "quota_org_id": org.get("quota_org_id") or "",
             "bypass": matches_permission(permissions, PERM_QUOTA_BYPASS)
             or "*" in permissions,
         }

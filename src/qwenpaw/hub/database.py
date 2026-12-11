@@ -101,6 +101,12 @@ def initialize_hub_database(database_path: Path) -> None:
         from .org_kb.store import ensure_org_kb_schema
 
         ensure_org_kb_schema(connection)
+    with connect_hub_database(database_path) as connection:
+        from .skill_grants.store import ensure_skill_grants_schema
+        from .organizations.store import ensure_organizations_schema
+
+        ensure_organizations_schema(connection)
+        ensure_skill_grants_schema(connection)
     if migrated:
         logging.getLogger(__name__).info(
             "Upgraded legacy Hub registration and model settings",

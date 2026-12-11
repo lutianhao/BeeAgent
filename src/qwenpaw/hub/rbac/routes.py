@@ -9,7 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import store
-from .catalog import BUILTIN_ROLES, OFFICIAL_SKILLS, OFFICIAL_TOOLS
+from .catalog import (
+    BUILTIN_ROLES,
+    OFFICIAL_SKILLS,
+    OFFICIAL_TOOLS,
+    PERMISSION_LABELS_ZH,
+    ROLE_LABELS_ZH,
+)
 from .console_profile import build_console_profile
 from .service import RbacService
 
@@ -91,6 +97,9 @@ def rbac_router(
                 "rbac:manage",
                 "quota:bypass",
             ],
+            "permission_labels_zh": dict(PERMISSION_LABELS_ZH),
+            "role_labels_zh": dict(ROLE_LABELS_ZH),
+            "builtin_roles": BUILTIN_ROLES,
         }
 
     @router.get("/api/hub/admin/rbac/roles")
@@ -149,6 +158,17 @@ def rbac_router(
         user=Depends(require_admin),
     ) -> dict[str, Any]:
         _require_rbac_manage(user)
+        # bee.operator is deprecated; block new assignments even for hub admin.
+        forbidden = {"bee.operator"}
+        bad = [rid for rid in (body.role_ids or []) if rid in forbidden]
+        if bad:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "角色已弃用，不可再分配: "
+                    f"{', '.join(bad)}；请用组织 member_role=admin"
+                ),
+            )
         with rbac._connect() as connection:
             store.ensure_rbac_schema(connection)
             try:
@@ -245,5 +265,190 @@ def rbac_router(
             data = store.set_org_defaults(connection, payload)
             connection.commit()
         return data
+
+    # --- Org-admin scoped RBAC (members of that org only) ---
+
+    def _require_org_rbac(user, org_id: str):
+        from ..authz import AuthzContext
+
+        ent = rbac.entitlements(user.user_id, is_hub_admin=user.is_admin)
+        ctx = AuthzContext.from_entitlements(
+            user_id=user.user_id,
+            is_admin=bool(user.is_admin),
+            entitlements=ent,
+        )
+        if not ctx.can_manage_org_rbac(org_id):
+            raise HTTPException(
+                status_code=403,
+                detail="需要本组织管理员或平台超管权限",
+            )
+        return ctx, ent
+
+    def _assert_target_in_org(connection, *, org_id: str, user_id: str) -> None:
+        from ..organizations import store as org_store
+
+        org_store.ensure_organizations_schema(connection)
+        if not org_store.user_is_org_member(
+            connection,
+            user_id=user_id,
+            org_id=org_id,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="目标用户不属于该组织",
+            )
+        row = connection.execute(
+            "SELECT role FROM hub_users WHERE user_id = ? AND deleted_at IS NULL",
+            (user_id,),
+        ).fetchone()
+        if row is not None and str(row["role"] or "") == "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="不能通过组织接口变更平台超管账号",
+            )
+
+    def _assert_assignable_roles(role_ids: list[str]) -> None:
+        forbidden = {"bee.operator"}
+        bad = [rid for rid in role_ids if rid in forbidden]
+        if bad:
+            raise HTTPException(
+                status_code=403,
+                detail=f"组织管理员不可分配角色: {', '.join(bad)}",
+            )
+        # Never allow granting hub-global manage via role paste of custom perms —
+        # role catalog entries with rbac:manage / org_skill:manage still ok for
+        # org-scoped operators; Hub admin identity cannot be granted here.
+
+    @router.get("/api/hub/orgs/{org_id}/rbac/roles")
+    def org_list_roles(
+        org_id: str,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        _require_org_rbac(user, org_id)
+        with rbac._connect() as connection:
+            store.ensure_rbac_schema(connection)
+            roles = [
+                role
+                for role in store.list_roles(connection)
+                if str(role.get("role_id") or "") != "bee.operator"
+            ]
+            connection.commit()
+        return {"org_id": org_id, "roles": roles}
+
+    @router.get("/api/hub/orgs/{org_id}/rbac/users/{user_id}/entitlements")
+    def org_user_entitlements(
+        org_id: str,
+        user_id: str,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        _require_org_rbac(user, org_id)
+        with rbac._connect() as connection:
+            _assert_target_in_org(connection, org_id=org_id, user_id=user_id)
+            connection.commit()
+        return rbac.entitlements(
+            user_id,
+            is_hub_admin=rbac.lookup_is_hub_admin(user_id),
+        )
+
+    @router.put("/api/hub/orgs/{org_id}/rbac/users/{user_id}/roles")
+    def org_put_user_roles(
+        org_id: str,
+        user_id: str,
+        body: UserRolesBody,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        _require_org_rbac(user, org_id)
+        _assert_assignable_roles(list(body.role_ids or []))
+        with rbac._connect() as connection:
+            store.ensure_rbac_schema(connection)
+            _assert_target_in_org(connection, org_id=org_id, user_id=user_id)
+            try:
+                role_ids = store.set_user_roles(
+                    connection,
+                    user_id,
+                    body.role_ids,
+                    assigned_by=user.user_id,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            connection.commit()
+        return {"org_id": org_id, "user_id": user_id, "role_ids": role_ids}
+
+    @router.put("/api/hub/orgs/{org_id}/rbac/users/{user_id}/overrides")
+    def org_put_user_overrides(
+        org_id: str,
+        user_id: str,
+        body: UserOverridesBody,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        _require_org_rbac(user, org_id)
+        # Block org-admin from granting hub-global break-glass via overrides.
+        blocked = {"*", "rbac:manage", "quota:bypass"}
+        for item in body.overrides or []:
+            perm = str((item or {}).get("permission") or "")
+            effect = str((item or {}).get("effect") or "")
+            if effect == "allow" and perm in blocked:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"组织管理员不可授予权限: {perm}",
+                )
+        with rbac._connect() as connection:
+            store.ensure_rbac_schema(connection)
+            _assert_target_in_org(connection, org_id=org_id, user_id=user_id)
+            try:
+                overrides = store.set_user_overrides(
+                    connection,
+                    user_id,
+                    body.overrides,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            connection.commit()
+        return {"org_id": org_id, "user_id": user_id, "overrides": overrides}
+
+    @router.get("/api/hub/orgs/{org_id}/quota-defaults")
+    def org_get_quota_defaults(
+        org_id: str,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        """Org-admin readable quota defaults for this business org."""
+        _require_org_rbac(user, org_id)
+        with rbac._connect() as connection:
+            store.ensure_rbac_schema(connection)
+            scoped = store.get_business_org_quota(connection, org_id)
+            hub = store.get_org_defaults(connection)
+            connection.commit()
+        return {
+            "org_id": org_id,
+            "defaults": scoped
+            or {
+                **hub,
+                "org_id": org_id,
+                "inherited_from_hub": True,
+            },
+            "hub_defaults": hub,
+        }
+
+    @router.put("/api/hub/orgs/{org_id}/quota-defaults")
+    def org_put_quota_defaults(
+        org_id: str,
+        body: OrgDefaultsBody,
+        user=Depends(require_user),
+    ) -> dict[str, Any]:
+        """Org-admin may set this org's daily chat/token defaults (no bypass)."""
+        _require_org_rbac(user, org_id)
+        payload = body.model_dump(exclude_none=True)
+        with rbac._connect() as connection:
+            store.ensure_rbac_schema(connection)
+            try:
+                defaults = store.set_business_org_quota(
+                    connection,
+                    org_id,
+                    payload,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            connection.commit()
+        return {"org_id": org_id, "defaults": defaults}
 
     return router

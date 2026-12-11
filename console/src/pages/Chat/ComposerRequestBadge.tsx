@@ -1,12 +1,16 @@
 import { Library, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useSkillPickerStore } from "../../stores/skillPickerStore";
 import styles from "./ComposerRequestBadge.module.less";
 
 function skillTitle(
   skillName: string,
   t: (key: string, options?: Record<string, unknown>) => string,
+  labels: Record<string, string>,
 ): string {
+  const fromStore = labels[skillName]?.trim();
+  if (fromStore) return fromStore;
   const key = `chat.skillPicker.skills.${skillName}`;
   const translated = t(key, { defaultValue: "" });
   if (translated && translated !== key) return translated;
@@ -22,16 +26,21 @@ export function ComposerRequestBadge({
   orgKb?: boolean;
 }) {
   const { t } = useTranslation();
+  const skillLabels = useSkillPickerStore((s) => s.skillLabels);
   if (!skillName && !orgKb) return null;
+
+  const title = skillName
+    ? skillTitle(skillName, t, skillLabels)
+    : null;
 
   return (
     <div className={styles.row} aria-hidden>
-      {skillName ? (
+      {title ? (
         <span className={styles.chip}>
           <Sparkles size={12} />
           {t("chat.skillChip", {
-            name: skillTitle(skillName, t),
-            defaultValue: `专项 · {{name}}`,
+            name: title,
+            defaultValue: "{{name}}",
           })}
         </span>
       ) : null}

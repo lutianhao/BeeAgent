@@ -4,19 +4,59 @@
 # 重申 RBAC，再把官方 Skills / 工具 ACL 刷进各用户 runtime。
 #
 # 改权限：先改本文件 → 再跑同步；不要只在 Console 里临时勾选后忘记回写。
-# schema: 1
+# schema: 2 — 增加 organizations / 用户 org 挂靠（与 RBAC 双轴独立）
 
-schema_version: 1
+schema_version: 2
 phase: iteration
 notes: |
   当前处于功能迭代：组织技能市场、知识库、RBAC 会频繁改。
   同步目标是「声明式期望态」可重复落地，避免个别用户 custom 角色漂移。
+  admin 固定为平台超管，不加入任何业务组织；组织管理员从内部成员指定。
+
+# 业务组织（幂等 upsert）+ 成员挂靠在 users.*.orgs
+organizations:
+  huiyin:
+    name: 汇银
+    description: 汇银咨询组织（原遂宁银行组织）
+  taizhou-bank:
+    name: 台州银行
+    description: 台州银行组织
 
 # 系统角色期望（ensure）：与 catalog.BUILTIN_ROLES 对齐，apply 时会 upsert
+# bee.operator 已弃用（保留 ensure 以免历史绑定断裂）；新授权请用 member_role=admin
 system_roles:
   - bee.member
   - bee.restricted
   - bee.operator
+
+# 自定义角色：apply 时按本声明 upsert（覆盖 DB 中同名非系统角色）
+custom_roles:
+  bank_taizhou:
+    name: 台州银行（客户体验）
+    description: >
+      客户体验账号：可对话、使用指定 Skills、浏览/安装组织技能，
+      并可把自己的个人技能发布到组织技能市场；无通配、无 org_skill:manage。
+    permissions:
+      - chat:use
+      - skill:use:koujing-xiezhuan
+      - skill:use:wangping-huashu
+      - skill:use:shensu-chegao
+      - skill:use:yuqing-yanpan
+      - skill:use:yuan-xiezhuan
+      - skill:use:shiqian-pinggu
+      - skill:use:paicha-fangan
+      - skill:use:weike-wenan
+      - skill:use:yanlian-jiaoben
+      - skill:use:shijian-fenxi
+      - skill:use:org-skill-ops
+      - tool:use:web_search
+      - tool:use:web_fetch
+      - tool:use:org_skill_list
+      - tool:use:org_skill_install
+      - tool:use:org_skill_pin
+      - tool:use:org_skill_publish
+      - tool:use:skill_set_enabled
+      - org_skill:publish
 
 # 全员默认：未单独列出的登录用户若无绑定，将落到 default_role
 default_role: bee.member
@@ -24,6 +64,8 @@ default_role: bee.member
 users:
   admin:
     hub_role: admin
+    # 平台超管：不挂靠业务组织
+    orgs: []
     # Hub 超管旁路 RBAC；仍同步全部官方 Skills / 工具到其 runtime
     rbac_roles: []
     sync:
@@ -38,6 +80,8 @@ users:
 
   lutianhao:
     hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
     # 迭代期改回完整成员（曾用 custom.* 做过细粒度试验，易漏 skill/tool）
     rbac_roles: [bee.member]
     sync:
@@ -54,6 +98,8 @@ users:
 
   tianmeng:
     hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
     rbac_roles: [bee.member]
     sync:
       official_skills: all
@@ -68,6 +114,8 @@ users:
 
   dengshan:
     hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: admin }
     rbac_roles: [bee.member]
     sync:
       official_skills: all
@@ -76,10 +124,13 @@ users:
       persona_defaults: true
     ensure_org_skill_installs: []
     refresh_notes:
-      - 标准成员：官方 Skills + 组织技能市场 + KB 读写
+      - 汇银组织管理员：本组织成员 / 技能运营 / 本组织 RBAC
+      - 不可设 platform 可见性；不可跨组织；不可改平台超管
 
   wangtao:
     hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: admin }
     rbac_roles: [bee.member]
     sync:
       official_skills: all
@@ -89,10 +140,13 @@ users:
     ensure_org_skill_installs:
       - demo-org-skill
     refresh_notes:
-      - 标准成员；保留 demo-org-skill 安装用于冒烟
+      - 汇银组织管理员：本组织成员 / 技能运营 / 本组织 RBAC
+      - 保留 demo-org-skill 安装用于冒烟
 
   chenyanan:
     hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
     rbac_roles: [bee.member]
     sync:
       official_skills: all
@@ -103,6 +157,125 @@ users:
       - bank-yuqing-daily-docx
     refresh_notes:
       - 标准成员；已装遂宁银行日报技能
+
+  fengdailin:
+    hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 汇银标准成员
+
+  liunian:
+    hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 汇银标准成员
+
+  yuying:
+    hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 汇银标准成员
+
+  shangbin:
+    hub_role: user
+    orgs:
+      - { org_id: huiyin, member_role: member }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 汇银标准成员
+
+  xujin:
+    hub_role: user
+    # 账号已 disabled；仍声明期望挂靠，避免 sync 漂移
+    orgs:
+      - { org_id: huiyin, member_role: member }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: false
+      persona_defaults: false
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 已停用账号；roster 仅保底角色与组织挂靠
+
+  tzbank-admin:
+    hub_role: user
+    orgs:
+      - { org_id: taizhou-bank, member_role: admin }
+    rbac_roles: [bee.member]
+    sync:
+      official_skills: all
+      official_tools: all
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 台州组织管理员：本组织成员 / 技能运营 / 本组织 RBAC / 配额
+      - 不可设 platform 可见性；不可跨组织；不可改平台超管
+      - 初始密码见 local/secrets/tzbank-admin.txt（建议首次登录后改密）
+
+  tzbank:
+    hub_role: user
+    orgs:
+      # 客户体验账号保持 member；组织治理用 tzbank-admin
+      - { org_id: taizhou-bank, member_role: member }
+    # 客户体验：自定义角色 bank_taizhou（非 bee.member）
+    rbac_roles: [bank_taizhou]
+    sync:
+      # 实际启用集以 bank_taizhou 的 skill:use:<name> 为准（见下）
+      official_skills: rbac
+      official_tools: rbac
+      deepseek_defaults: true
+      persona_defaults: true
+    ensure_org_skill_installs: []
+    refresh_notes:
+      - 允许：口径/网评/申诉撤稿/舆情研判/预案/事前评估/排查/微课/演练/事件分析
+      - 允许：org_skill:publish + org-skill-ops（个人技能可发到组织技能市场）
+      - 关闭：数据处理、券商信息分类、报告生成
+      - 无 org_kb / 无 tool 通配 → Console 自动隐藏知识库与工作区等入口
+      - 角色权限见 custom_roles.bank_taizhou；改权限后须 sync-skills --force
+
+# 平台官方技能 → 组织授权（声明式）。
+# 语义（与 hub/skill_grants 一致）：
+#   - 未出现在本表的 skill_key：全平台组织可同步（仍受用户 RBAC skill:use 约束）
+#   - 出现在本表：仅列出的 org_id 成员可进入 allowed_skills / sync
+# 用途：客户组织与内部组织隔离「平台定制/敏感」官方包；通用包不必写。
+skill_org_grants:
+  # 数据处理 / 券商分类 / 报告生成：仅汇银（台州客户体验不开放）
+  shuju-chuli: [huiyin]
+  quanshang-xinxi-fenlei: [huiyin]
+  yuqing-baogao: [huiyin]
 
 # 同步流水线（manage.sh sync-users / restart 内嵌）
 pipeline:

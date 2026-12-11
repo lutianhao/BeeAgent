@@ -85,6 +85,9 @@ export default function KnowledgeBasePage() {
   const [newName, setNewName] = useState("");
   const [newType, setNewType] = useState("koujing");
   const [newDesc, setNewDesc] = useState("");
+  const [newVisibility, setNewVisibility] = useState<"personal" | "org">(
+    "org",
+  );
   const [creating, setCreating] = useState(false);
   const [bindings, setBindings] = useState<HubSkillKbBinding[]>([]);
   const [bindingsLoading, setBindingsLoading] = useState(false);
@@ -408,6 +411,7 @@ export default function KnowledgeBasePage() {
         name: newName.trim(),
         kb_type: newType,
         description: newDesc.trim(),
+        visibility: newVisibility,
       });
       message.success(`已创建「${kb.name}」`);
       setCreateOpen(false);
@@ -415,6 +419,7 @@ export default function KnowledgeBasePage() {
       setNewName("");
       setNewDesc("");
       setNewType("koujing");
+      setNewVisibility("org");
       await loadLibraries();
       setSelectedKbId(kb.kb_id);
     } catch (e) {
@@ -884,7 +889,16 @@ export default function KnowledgeBasePage() {
                     {selectedKb.name}
                   </Typography.Title>
                   <Typography.Text type="secondary">
-                    slug: {selectedKb.slug} · 可见性 {selectedKb.visibility}
+                    slug: {selectedKb.slug} · 可见性{" "}
+                    {selectedKb.visibility === "personal"
+                      ? "仅自己"
+                      : selectedKb.visibility === "platform" ||
+                          selectedKb.visibility === "public"
+                        ? "全平台"
+                        : "组织共享"}
+                    {selectedKb.org_id
+                      ? ` · 组织 ${selectedKb.org_id}`
+                      : ""}
                   </Typography.Text>
                 </div>
                 <Space wrap>
@@ -1244,6 +1258,18 @@ export default function KnowledgeBasePage() {
                 value,
                 label,
               }))}
+            />
+          </div>
+          <div>
+            <div>可见范围</div>
+            <Select
+              style={{ width: "100%" }}
+              value={newVisibility}
+              onChange={setNewVisibility}
+              options={[
+                { value: "org", label: "组织共享（本组织成员可见）" },
+                { value: "personal", label: "仅自己（个人库）" },
+              ]}
             />
           </div>
           <div>

@@ -1326,6 +1326,7 @@ export default function SessionProjectDirectory({
           {isListScope && appliedCount > 1 && (
             <em
               data-composer-collapse-content
+              data-composer-collapse-keep
               title={t("projectDirectory.countTitle")}
             >
               ·{appliedCount}
@@ -1345,10 +1346,23 @@ export default function SessionProjectDirectory({
       )}
     </button>
   );
+  const triggerTooltip = (() => {
+    if (!info?.project_dir) return undefined;
+    const sourceLabel = t(
+      info.source === "session"
+        ? "projectDirectory.sessionSource"
+        : "projectDirectory.agentSource",
+    );
+    const countLabel =
+      isListScope && appliedCount > 1
+        ? ` · ${t("projectDirectory.countTitle")}: ${appliedCount}`
+        : "";
+    return `${basename} (${sourceLabel})${countLabel}\n${info.project_dir}`;
+  })();
   const trigger = isMobile ? (
     triggerButton
   ) : (
-    <Tooltip title={info?.project_dir}>{triggerButton}</Tooltip>
+    <Tooltip title={triggerTooltip}>{triggerButton}</Tooltip>
   );
 
   if (inline) {

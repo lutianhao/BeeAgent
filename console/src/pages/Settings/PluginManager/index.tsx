@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { InstallPluginResult } from "@/api/modules/plugin";
 import { Badge, Button, Tabs } from "antd";
@@ -14,6 +14,7 @@ import { MarketPluginList } from "./components/MarketPluginList";
 import styles from "./index.module.less";
 import { reloadFrontendPlugin } from "@/plugins/usePluginLoader";
 import { useAppMessage } from "@/hooks/useAppMessage";
+import { useConsoleProfile } from "@/hooks/useConsoleProfile";
 import { useAgentStore } from "@/stores/agentStore";
 import { resumePendingPluginInstalls } from "./dependencyUpgrade";
 
@@ -21,11 +22,13 @@ export default function PluginManagerPage() {
   const { t } = useTranslation();
   const { message } = useAppMessage();
   const selectedAgent = useAgentStore((state) => state.selectedAgent);
+  const { profile } = useConsoleProfile();
+  const hideCommunity = Boolean(profile?.features?.restricted_customer);
   const [searchParams, setSearchParams] = useSearchParams();
   const viewParam = searchParams.get("view");
   const targetPlugin = searchParams.get("plugin") ?? "";
   const activeTab =
-    viewParam === "official" || viewParam === "market"
+    viewParam === "official" || (viewParam === "market" && !hideCommunity)
       ? viewParam
       : "installed";
 
@@ -74,65 +77,97 @@ export default function PluginManagerPage() {
     [handleInstalled, message, selectedAgent, t],
   );
 
+  useEffect(() => {
+    if (!hideCommunity || viewParam !== "market") return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("view");
+    setSearchParams(next, { replace: true });
+  }, [hideCommunity, searchParams, setSearchParams, viewParam]);
+
   const installModal = useInstallModal(handleInstalled);
 
-  const tabItems = [
-    {
-      key: "installed",
-      label: (
-        <span>
-          {t("pluginManager.installed")}
-          {updates.size > 0 && (
-            <Badge count={updates.size} style={{ marginLeft: 8 }} />
-          )}
-        </span>
-      ),
-      children: (
-        <InstalledPluginList
-          key={targetPlugin}
-          initialSearch={targetPlugin}
-          plugins={plugins}
-          loading={loading}
-          uninstallingId={uninstallingId}
-          onRefresh={refreshUpdates}
-          onUninstall={handleUninstall}
-          enablingId={enablingId}
-          onEnable={enableOne}
-          onRepair={repairOne}
-          onDisable={disableOne}
-          updates={updates}
-          updatesLoading={updatesLoading}
-          updatingId={updatingId}
-          updatingAll={updatingAll}
-          onUpdate={updateOne}
-          onUpdateAll={updateAll}
-        />
-      ),
-    },
-    {
-      key: "official",
-      label: t("pluginManager.officialTitle"),
-      children: (
-        <OfficialPluginList
-          key={targetPlugin}
-          initialSearch={targetPlugin}
-          onInstalled={handleInstalled}
-        />
-      ),
-    },
-    {
-      key: "market",
-      label: t("pluginManager.marketTitle"),
-      children: (
-        <MarketPluginList
-          key={targetPlugin}
-          initialSearch={targetPlugin}
-          onInstalled={handleInstalled}
-          installedPlugins={plugins ?? []}
-        />
-      ),
-    },
-  ];
+  const tabItems = useMemo(() => {
+    const items = [
+      {
+        key: "installed",
+        label: (
+          <span>
+            {t("pluginManager.installed")}
+            {updates.size > 0 && (
+              <Badge count={updates.size} style={{ marginLeft: 8 }} />
+            )}
+          </span>
+        ),
+        children: (
+          <InstalledPluginList
+            key={targetPlugin}
+            initialSearch={targetPlugin}
+            plugins={plugins}
+            loading={loading}
+            uninstallingId={uninstallingId}
+            onRefresh={refreshUpdates}
+            onUninstall={handleUninstall}
+            enablingId={enablingId}
+            onEnable={enableOne}
+            onRepair={repairOne}
+            onDisable={disableOne}
+            updates={updates}
+            updatesLoading={updatesLoading}
+            updatingId={updatingId}
+            updatingAll={updatingAll}
+            onUpdate={updateOne}
+            onUpdateAll={updateAll}
+          />
+        ),
+      },
+      {
+        key: "official",
+        label: t("pluginManager.officialTitle"),
+        children: (
+          <OfficialPluginList
+            key={targetPlugin}
+            initialSearch={targetPlugin}
+            onInstalled={handleInstalled}
+          />
+        ),
+      },
+      {
+        key: "market",
+        label: t("pluginManager.marketTitle"),
+        children: (
+          <MarketPluginList
+            key={targetPlugin}
+            initialSearch={targetPlugin}
+            onInstalled={handleInstalled}
+            installedPlugins={plugins ?? []}
+          />
+        ),
+      },
+    ];
+    return hideCommunity
+      ? items.filter((item) => item.key !== "market")
+      : items;
+  }, [
+    disableOne,
+    enableOne,
+    enablingId,
+    handleInstalled,
+    handleUninstall,
+    hideCommunity,
+    loading,
+    plugins,
+    refreshUpdates,
+    repairOne,
+    t,
+    targetPlugin,
+    uninstallingId,
+    updateAll,
+    updateOne,
+    updates,
+    updatesLoading,
+    updatingAll,
+    updatingId,
+  ]);
 
   return (
     <div className={styles.page}>
@@ -140,14 +175,19 @@ export default function PluginManagerPage() {
         activeSection="plugins"
         extra={
           <div className={styles.headerActions}>
-            <Button
-              icon={<ExternalLink size={16} />}
-              onClick={() =>
-                window.open("https://platform.agentscope.io/plugins", "_blank")
-              }
-            >
-              {t("pluginManager.publishBtn")}
-            </Button>
+            {!hideCommunity ? (
+              <Button
+                icon={<ExternalLink size={16} />}
+                onClick={() =>
+                  window.open(
+                    "https://platform.agentscope.io/plugins",
+                    "_blank",
+                  )
+                }
+              >
+                {t("pluginManager.publishBtn")}
+              </Button>
+            ) : null}
             <Button
               type="primary"
               icon={<Plus size={16} />}

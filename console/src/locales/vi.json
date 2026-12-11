@@ -2553,6 +2553,7 @@
     "resize": "Đổi kích thước ngăn tệp",
     "loadFailed": "Không thể tải tệp. Hãy kiểm tra tệp vẫn nằm trong thư mục làm việc chính của không gian làm việc tác nhân hiện tại.",
     "previewUnavailable": "Không thể Preview. Siêu dữ liệu và tải xuống vẫn khả dụng.",
+    "docxTextPreviewHint": "Xem trước dạng văn bản (bỏ qua bố cục, hình ảnh và định dạng phức tạp)",
     "mentionInChat": "Đề cập trong Chat",
     "expandWorkspace": "Mở rộng workspace",
     "openWorkspace": "Mở workspace",

@@ -7,6 +7,7 @@
  *   • markdown – react-markdown with GFM
  *   • html   – read-only sandboxed document
  *   • csv    – parsed table
+ *   • docx   – plain-text extract from OOXML (preview, not layout-faithful)
  */
 
 import {
@@ -34,6 +35,7 @@ import {
   parseMemoryTags,
 } from "../../utils/markdown";
 import { resolveMarkdownFilePath } from "./markdownFileReferences";
+import { extractDocxPlainText } from "./docxTextExtract";
 import styles from "./FilePreview.module.less";
 
 // ---------------------------------------------------------------------------
@@ -57,6 +59,7 @@ export type PreviewType =
   | "markdown"
   | "html"
   | "csv"
+  | "docx"
   | "none";
 
 export function getPreviewType(filePath: string): PreviewType {
@@ -66,11 +69,16 @@ export function getPreviewType(filePath: string): PreviewType {
   if (ext === "md" || ext === "mdx") return "markdown";
   if (ext === "html" || ext === "htm") return "html";
   if (ext === "csv") return "csv";
+  if (ext === "docx") return "docx";
   return "none";
 }
 
 export function isPreviewable(filePath: string): boolean {
-  return getPreviewType(filePath) !== "none";
+  const type = getPreviewType(filePath);
+  // docx has a best-effort text extractor, but many artifact/workspace
+  // loads fall through to "preview unavailable". Prefer download-on-click
+  // instead of opening the empty side panel.
+  return type !== "none" && type !== "docx";
 }
 
 // ---------------------------------------------------------------------------
@@ -265,6 +273,94 @@ function PdfPreview({
       className={styles.pdfEmbed}
       title={filePath.split("/").pop()}
     />
+  );
+}
+
+function DocxPreview({
+  filePath,
+  chatId,
+  binaryUrl,
+  root,
+  projectDirOverride,
+}: {
+  filePath: string;
+  chatId?: string;
+  binaryUrl?: string;
+  root?: WorkspaceRoot;
+  projectDirOverride?: string;
+}) {
+  const { t } = useTranslation();
+  const selectedAgent = useAgentStore((state) => state.selectedAgent);
+  const [text, setText] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setText(null);
+    setLoading(true);
+    setFailed(false);
+
+    const load = async () => {
+      const url = binaryUrl ?? workspaceApi.getFileDownloadUrl(filePath, root);
+      const res = await fetch(url, {
+        headers: {
+          ...buildAuthHeaders(),
+          ...(chatId ? { "X-Chat-Id": chatId } : {}),
+          ...(!chatId && projectDirOverride
+            ? { "X-Session-Project-Dir": projectDirOverride }
+            : {}),
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const buffer = await res.arrayBuffer();
+      return extractDocxPlainText(buffer);
+    };
+
+    load()
+      .then((plain) => {
+        if (controller.signal.aborted) return;
+        setText(plain);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setText(null);
+          setLoading(false);
+          setFailed(true);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    binaryUrl,
+    chatId,
+    filePath,
+    root,
+    projectDirOverride,
+    selectedAgent,
+  ]);
+
+  if (loading) {
+    return (
+      <PreviewStatus icon={<LoaderCircle size={18} />} spinning>
+        {t("common.loading")}
+      </PreviewStatus>
+    );
+  }
+  if (failed || text == null) {
+    return (
+      <PreviewStatus icon={<FileWarning size={18} />}>
+        {t("files.loadFailed")}
+      </PreviewStatus>
+    );
+  }
+  return (
+    <div className={styles.docxWrap}>
+      <div className={styles.docxHint}>{t("files.docxTextPreviewHint")}</div>
+      <pre className={styles.docxText}>{text}</pre>
+    </div>
   );
 }
 
@@ -757,5 +853,16 @@ export default function FilePreview({
     );
   }
   if (type === "csv") return <CsvPreview content={content} />;
+  if (type === "docx") {
+    return (
+      <DocxPreview
+        filePath={filePath}
+        chatId={chatId}
+        binaryUrl={binaryUrl}
+        root={root}
+        projectDirOverride={projectDirOverride}
+      />
+    );
+  }
   return null;
 }

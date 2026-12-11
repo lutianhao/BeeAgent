@@ -124,6 +124,7 @@ export default function SessionGroupHeader({
       className={`${styles.header} ${isFixedSource ? styles.source : ""} ${
         group.pinned ? styles.pinned : ""
       } ${!isFixedSource && !editing ? styles.managed : ""}`}
+      data-group-kind={group.kind}
       role="button"
       tabIndex={0}
       title={

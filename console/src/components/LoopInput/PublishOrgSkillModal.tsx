@@ -21,6 +21,7 @@ import {
   type HubOrgSkillCategory,
   type HubOrgSkillDetail,
 } from "../../api/modules/hub";
+import { useConsoleProfile } from "../../hooks/useConsoleProfile";
 
 interface PublishOrgSkillModalProps {
   open: boolean;
@@ -63,6 +64,10 @@ export function PublishOrgSkillModal({
   editSkill = null,
 }: PublishOrgSkillModalProps) {
   const { t } = useTranslation();
+  const { profile } = useConsoleProfile();
+  const canSetPlatform = Boolean(
+    profile?.features?.platform_visibility || profile?.is_hub_admin,
+  );
   const isUpdateMode = Boolean(editSkill?.skill_id);
   const [mode, setMode] = useState<PublishMode>("zip");
   const [name, setName] = useState("");
@@ -70,7 +75,7 @@ export function PublishOrgSkillModal({
   const [description, setDescription] = useState("");
   const [versionText, setVersionText] = useState("");
   const [changelog, setChangelog] = useState("");
-  const [visibility, setVisibility] = useState<"personal" | "org" | "public">(
+  const [visibility, setVisibility] = useState<"personal" | "org" | "platform">(
     "personal",
   );
   const [category, setCategory] = useState<HubOrgSkillCategory>("other");
@@ -104,10 +109,12 @@ export function PublishOrgSkillModal({
       setVersionText("");
       setChangelog("");
       setVisibility(
-        editSkill.visibility === "public" ||
-          editSkill.visibility === "personal"
-          ? editSkill.visibility
-          : "org",
+        editSkill.visibility === "personal"
+          ? "personal"
+          : editSkill.visibility === "platform" ||
+              editSkill.visibility === "public"
+            ? "platform"
+            : "org",
       );
       setCategory(editSkill.category || "other");
       {
@@ -324,10 +331,12 @@ export function PublishOrgSkillModal({
                 setVersionText("");
                 setChangelog("");
                 setVisibility(
-                  picked.visibility === "public" ||
-                    picked.visibility === "personal"
-                    ? picked.visibility
-                    : "org",
+                  picked.visibility === "personal"
+                    ? "personal"
+                    : picked.visibility === "platform" ||
+                        picked.visibility === "public"
+                      ? "platform"
+                      : "org",
                 );
                 setCategory(picked.category || "other");
               }}
@@ -467,16 +476,18 @@ export function PublishOrgSkillModal({
           onChange={(e) => setChangelog(e.target.value)}
         />
         <Radio.Group
-          value={visibility}
+          value={visibility === "platform" && !canSetPlatform ? "org" : visibility}
           onChange={(e) => setVisibility(e.target.value)}
         >
           <Radio value="personal">仅自己（默认）</Radio>
           <Radio value="org">
             {t("chat.skillPicker.orgMarketVisibilityOrg")}
           </Radio>
-          <Radio value="public">
-            {t("chat.skillPicker.orgMarketVisibilityPublic")}
-          </Radio>
+          {canSetPlatform ? (
+            <Radio value="platform">
+              {t("chat.skillPicker.orgMarketVisibilityPublic")}
+            </Radio>
+          ) : null}
         </Radio.Group>
 
         {mode === "markdown" ? (

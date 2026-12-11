@@ -92,6 +92,8 @@ function isMobileSidebarViewport() {
   );
 }
 const TOOLS_MODE_KEY = "qwenpaw_sidebar_tools_mode";
+/** Full tool-grid icons (files/inbox/settings/…) — ops accounts only. */
+const SIDEBAR_FULL_NAV_USERS = new Set(["admin", "lutianhao"]);
 const TOOLS_LAST_OPEN_MODE_KEY = "qwenpaw_sidebar_tools_last_open_mode";
 function readToolsMode(): number {
   try {
@@ -151,6 +153,7 @@ export default function Sidebar({
   const { isDark } = useTheme();
   const [authEnabled, setAuthEnabled] = useState(false);
   const [hubAdmin, setHubAdmin] = useState(false);
+  const [hubOrgGovernance, setHubOrgGovernance] = useState(false);
   const [hubUsername, setHubUsername] = useState("");
   const [authUsername, setAuthUsername] = useState("");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -269,6 +272,10 @@ export default function Sidebar({
     [focusItemIdSet, hiddenPluginItemIdSet, visibleSettingsMenu],
   );
 
+  const showFullToolNav = SIDEBAR_FULL_NAV_USERS.has(
+    (hubUsername || authUsername).trim().toLowerCase(),
+  );
+
   const selectedFlatNav = useMemo(() => {
     const entries = [
       ...flattenMenu(agentMenu, routes, 16),
@@ -277,8 +284,18 @@ export default function Sidebar({
     const uniqueEntries = [
       ...new Map(entries.map((entry) => [entry.key, entry])).values(),
     ];
-    return orderSidebarEntries(uniqueEntries, focusItemIds);
-  }, [agentMenu, focusItemIds, routes, selectedSettingsMenu, language]);
+    const ordered = orderSidebarEntries(uniqueEntries, focusItemIds);
+    if (showFullToolNav) return ordered;
+    // Non-ops accounts: keep Extension only.
+    return ordered.filter((entry) => entry.key === "core.marketplace");
+  }, [
+    agentMenu,
+    focusItemIds,
+    routes,
+    selectedSettingsMenu,
+    language,
+    showFullToolNav,
+  ]);
   // ── Effects ──────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -317,9 +334,40 @@ export default function Sidebar({
           setHubAdmin(user.role === "admin");
           setHubUsername(user.username);
           setAuthUsername(user.username);
+          try {
+            const profile = await hubApi.meConsoleProfile();
+            setHubOrgGovernance(
+              Boolean(
+                profile.features?.org_governance ||
+                  (profile.admin_org_ids || []).length,
+              ),
+            );
+          } catch {
+            setHubOrgGovernance(false);
+          }
+          try {
+            const name = String(user.username || "").trim().toLowerCase();
+            if (name) {
+              (window as Window & { __BEE_HUB_USERNAME?: string }).__BEE_HUB_USERNAME =
+                name;
+              sessionStorage.setItem("bee-hub-username", name);
+            }
+          } catch {
+            /* ignore storage failures */
+          }
         } else if (res.enabled) {
           const user = await authApi.getCurrentUser();
           setAuthUsername(user.username);
+          try {
+            const name = String(user.username || "").trim().toLowerCase();
+            if (name) {
+              (window as Window & { __BEE_HUB_USERNAME?: string }).__BEE_HUB_USERNAME =
+                name;
+              sessionStorage.setItem("bee-hub-username", name);
+            }
+          } catch {
+            /* ignore storage failures */
+          }
         }
       })
       .catch(() => {});
@@ -861,6 +909,7 @@ export default function Sidebar({
                 content={
                   <div className={styles.collapsedHistoryPanel}>
                     <SidebarSessionList
+                      hubUsername={hubUsername}
                       onNewChat={() => {
                         setHistoryPopoverOpen(false);
                         handleNewChat();
@@ -981,28 +1030,30 @@ export default function Sidebar({
                         </motion.div>
                       ))}
 
-                      <Tooltip
-                        title={
-                          toolsMode === 2
-                            ? null
-                            : t("nav.moreSettings", "More settings")
-                        }
-                        placement="top"
-                        trigger={["hover", "focus"]}
-                      >
-                        <button
-                          type="button"
-                          className={skin.moreSettings}
-                          data-press
-                          aria-label={t("nav.moreSettings", "More settings")}
-                          onClick={handleOpenSettings}
+                      {showFullToolNav ? (
+                        <Tooltip
+                          title={
+                            toolsMode === 2
+                              ? null
+                              : t("nav.moreSettings", "More settings")
+                          }
+                          placement="top"
+                          trigger={["hover", "focus"]}
                         >
-                          <Settings size={18} />
-                          <span className={skin.navLabel}>
-                            {t("nav.moreSettings", "More settings")}
-                          </span>
-                        </button>
-                      </Tooltip>
+                          <button
+                            type="button"
+                            className={skin.moreSettings}
+                            data-press
+                            aria-label={t("nav.moreSettings", "More settings")}
+                            onClick={handleOpenSettings}
+                          >
+                            <Settings size={18} />
+                            <span className={skin.navLabel}>
+                              {t("nav.moreSettings", "More settings")}
+                            </span>
+                          </button>
+                        </Tooltip>
+                      ) : null}
                     </motion.div>
                   </motion.div>
                 )}
@@ -1026,6 +1077,7 @@ export default function Sidebar({
               <SidebarSessionList
                 defaultSearchOpen
                 hideNewTask
+                hubUsername={hubUsername}
                 onNewChat={handleNewChat}
                 onSessionClick={handleSidebarSessionClick}
               />
@@ -1036,7 +1088,7 @@ export default function Sidebar({
           </>
         )}
 
-        {authEnabled && hubAdmin && !collapsed && (
+        {authEnabled && (hubAdmin || hubOrgGovernance) && !collapsed && (
           <div className={styles.authActions}>
             <Button
               type="text"
@@ -1045,7 +1097,7 @@ export default function Sidebar({
               block
               className={styles.authBtn}
             >
-              {t("hub.brand.title")}
+              {hubAdmin ? t("hub.brand.title") : "本组织治理"}
             </Button>
           </div>
         )}

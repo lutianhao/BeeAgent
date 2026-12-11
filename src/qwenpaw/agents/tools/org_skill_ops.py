@@ -175,7 +175,8 @@ async def org_skill_publish(
         category: business domain — ``koujing`` / ``yuqing`` / ``appeal`` /
             ``report`` / ``drill`` / ``data`` / ``tools`` / ``content`` /
             ``ops`` / ``finance`` / ``other``.
-        visibility: ``personal`` (default, only you) / ``org`` / ``public``.
+        visibility: ``personal`` (default, only you) / ``org`` / ``platform``.
+            Legacy ``public`` is treated as ``platform`` (Hub admin only).
             Ask before listing to org if the user said「上架到组织」.
         display_name: Optional display title override.
         description: Optional description override (must include use-when hint).
@@ -232,7 +233,8 @@ async def org_skill_publish(
         vis_label = {
             "personal": "个人（仅自己可见，未上组织货架）",
             "org": "组织内部",
-            "public": "公开",
+            "platform": "全平台",
+            "public": "全平台",
         }.get(vis, vis)
         lines = [
             "已发布到技能货架。",

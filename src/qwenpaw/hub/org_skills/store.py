@@ -54,7 +54,9 @@ _SUMMARY_COLS = (
     "COALESCE(featured, 0) AS featured, "
     "COALESCE(status, 'active') AS status, "
     "COALESCE(compatibility, '') AS compatibility, "
-    "COALESCE(allowed_tools, '') AS allowed_tools"
+    "COALESCE(allowed_tools, '') AS allowed_tools, "
+    "COALESCE(org_id, '') AS org_id, "
+    "COALESCE(listing_kind, '') AS listing_kind"
 )
 
 
@@ -99,6 +101,39 @@ def ensure_org_skills_schema(connection: sqlite3.Connection) -> None:
             "ALTER TABLE hub_org_skills "
             "ADD COLUMN allowed_tools TEXT NOT NULL DEFAULT ''",
         )
+    if "org_id" not in columns:
+        # Empty string = legacy hub-wide org shelf (pre multi-org).
+        connection.execute(
+            "ALTER TABLE hub_org_skills "
+            "ADD COLUMN org_id TEXT NOT NULL DEFAULT ''",
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_hub_org_skills_org "
+            "ON hub_org_skills(org_id, visibility, deleted_at)",
+        )
+    if "listing_kind" not in columns:
+        connection.execute(
+            "ALTER TABLE hub_org_skills "
+            "ADD COLUMN listing_kind TEXT NOT NULL DEFAULT ''",
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_hub_org_skills_listing_kind "
+            "ON hub_org_skills(listing_kind, deleted_at)",
+        )
+    # Backfill listing_kind from visibility when empty (idempotent).
+    connection.execute(
+        "UPDATE hub_org_skills SET listing_kind = 'personal' "
+        "WHERE COALESCE(listing_kind, '') = '' AND visibility = 'personal'",
+    )
+    connection.execute(
+        "UPDATE hub_org_skills SET listing_kind = 'platform_official' "
+        "WHERE COALESCE(listing_kind, '') = '' "
+        "AND visibility IN ('platform', 'public')",
+    )
+    connection.execute(
+        "UPDATE hub_org_skills SET listing_kind = 'org' "
+        "WHERE COALESCE(listing_kind, '') = ''",
+    )
     install_cols = {
         str(row[1])
         for row in connection.execute(
@@ -115,6 +150,15 @@ def ensure_org_skills_schema(connection: sqlite3.Connection) -> None:
             "ALTER TABLE hub_org_skill_installs "
             "ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
         )
+    # Rename legacy visibility=public → platform (idempotent).
+    connection.execute(
+        "UPDATE hub_org_skills SET visibility = 'platform' "
+        "WHERE visibility = 'public'",
+    )
+    # Official skill → org grants live in hub.skill_grants (separate module).
+    from ..skill_grants.store import ensure_skill_grants_schema
+
+    ensure_skill_grants_schema(connection)
 
 
 def list_skills(
@@ -127,6 +171,8 @@ def list_skills(
     include_delisted: bool = False,
     include_deleted: bool = False,
     category: str | None = None,
+    viewer_org_ids: list[str] | None = None,
+    include_all_org_scopes: bool = False,
 ) -> list[dict[str, Any]]:
     """List catalog rows.
 
@@ -134,6 +180,11 @@ def list_skills(
     ``include_deleted`` is true (recycle bin). Personal visibility rows are
     only included when ``include_personal_for`` matches their owner (or the
     caller uses ``owner_user_id`` / mine filter).
+
+    For ``visibility=org``:
+    - ``include_all_org_scopes`` (Hub admin / manage): all org-scoped rows
+    - else only rows whose ``org_id`` is in ``viewer_org_ids``, plus the
+      viewer's own unscoped legacy rows (empty ``org_id``)
     """
     params: list[Any] = []
     if include_deleted:
@@ -148,9 +199,38 @@ def list_skills(
         # Visibility: org/public for everyone; personal only for the viewer.
         vis_parts: list[str] = []
         if include_org:
-            vis_parts.append("visibility = 'org'")
+            if include_all_org_scopes:
+                vis_parts.append("visibility = 'org'")
+            else:
+                org_ids = [
+                    oid.strip()
+                    for oid in (viewer_org_ids or [])
+                    if isinstance(oid, str) and oid.strip()
+                ]
+                org_scope: list[str] = []
+                if org_ids:
+                    placeholders = ", ".join("?" for _ in org_ids)
+                    org_scope.append(
+                        f"COALESCE(org_id, '') IN ({placeholders})",
+                    )
+                    params.extend(org_ids)
+                # Unscoped legacy rows: only the owner can still see them.
+                if include_personal_for:
+                    org_scope.append(
+                        "(COALESCE(org_id, '') = '' AND owner_user_id = ?)",
+                    )
+                    params.append(include_personal_for)
+                if org_scope:
+                    vis_parts.append(
+                        "(visibility = 'org' AND ("
+                        + " OR ".join(org_scope)
+                        + "))",
+                    )
         if include_public:
-            vis_parts.append("visibility = 'public'")
+            # Canonical platform + legacy public during transition.
+            vis_parts.append(
+                "(visibility = 'platform' OR visibility = 'public')",
+            )
         if include_personal_for:
             vis_parts.append("(visibility = 'personal' AND owner_user_id = ?)")
             params.append(include_personal_for)
@@ -203,11 +283,16 @@ def get_skill(
 def get_skill_by_name(
     connection: sqlite3.Connection,
     name: str,
+    *,
+    include_deleted: bool = False,
 ) -> dict[str, Any] | None:
+    """Lookup by unique ``name``. Soft-deleted rows are skipped unless asked."""
+    where = "WHERE name = ?"
+    if not include_deleted:
+        where += " AND deleted_at IS NULL"
     row = connection.execute(
         f"SELECT {_SUMMARY_COLS}, content_md "
-        "FROM hub_org_skills "
-        "WHERE name = ? AND deleted_at IS NULL",
+        f"FROM hub_org_skills {where}",
         (name,),
     ).fetchone()
     if row is None:
@@ -235,16 +320,26 @@ def create_skill(
     category: str = "other",
     compatibility: str = "",
     allowed_tools: str = "",
+    org_id: str = "",
+    listing_kind: str = "",
 ) -> dict[str, Any]:
+    from ..listing_kind import default_listing_kind, normalize_listing_kind
+
+    kind = (listing_kind or "").strip()
+    if kind:
+        kind = normalize_listing_kind(kind)
+    else:
+        kind = default_listing_kind(visibility)
     now = utc_now()
     connection.execute(
         "INSERT INTO hub_org_skills("
         "skill_id, name, display_name, description, emoji, visibility, "
         "content_md, version_text, owner_user_id, owner_username, "
         "created_at, updated_at, has_bundle, changelog, category, "
-        "featured, status, compatibility, allowed_tools) "
+        "featured, status, compatibility, allowed_tools, org_id, "
+        "listing_kind) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', "
-        "?, ?)",
+        "?, ?, ?, ?)",
         (
             skill_id,
             name,
@@ -263,6 +358,8 @@ def create_skill(
             (category or "other").strip().lower() or "other",
             (compatibility or "").strip(),
             (allowed_tools or "").strip(),
+            (org_id or "").strip(),
+            kind,
         ),
     )
     return get_skill(connection, skill_id, include_content=False) or {}
@@ -343,6 +440,8 @@ def update_skill_ops(
     featured: bool | None = None,
     status: str | None = None,
     visibility: str | None = None,
+    org_id: str | None = None,
+    listing_kind: str | None = None,
 ) -> dict[str, Any] | None:
     """Patch operational fields (category / featured / shelf / visibility)."""
     existing = get_skill(connection, skill_id)
@@ -365,12 +464,34 @@ def update_skill_ops(
         # Relisting clears a mistaken soft-delete marker if any.
         if normalized == "active":
             sets.append("deleted_at = NULL")
+    resolved_vis = None
     if visibility is not None:
         vis = (visibility or "org").strip().lower()
-        if vis not in {"org", "public", "personal"}:
-            raise ValueError("visibility 只能是 personal、org 或 public")
+        from ..skill_visibility import ACCEPTED_VISIBILITIES, normalize_visibility
+
+        if vis not in ACCEPTED_VISIBILITIES:
+            raise ValueError("visibility 只能是 personal、org 或 platform")
+        vis = normalize_visibility(vis)
+        resolved_vis = vis
         sets.append("visibility = ?")
         params.append(vis)
+    if org_id is not None:
+        sets.append("org_id = ?")
+        params.append((org_id or "").strip())
+    if listing_kind is not None or resolved_vis is not None:
+        from ..listing_kind import (
+            default_listing_kind,
+            normalize_listing_kind,
+        )
+
+        if listing_kind is not None and str(listing_kind).strip():
+            kind = normalize_listing_kind(listing_kind)
+        else:
+            kind = default_listing_kind(
+                resolved_vis or str(existing.get("visibility") or "org"),
+            )
+        sets.append("listing_kind = ?")
+        params.append(kind)
     params.append(skill_id)
     connection.execute(
         f"UPDATE hub_org_skills SET {', '.join(sets)} "
@@ -641,4 +762,8 @@ def _row_summary(row: sqlite3.Row) -> dict[str, Any]:
         "status": status or "active",
         "compatibility": compatibility,
         "allowed_tools": allowed_tools,
+        "org_id": str(row["org_id"] or "") if "org_id" in keys else "",
+        "listing_kind": (
+            str(row["listing_kind"] or "") if "listing_kind" in keys else ""
+        ),
     }

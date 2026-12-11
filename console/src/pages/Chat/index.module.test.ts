@@ -46,6 +46,20 @@ describe("Chat message markdown layout styles", () => {
     expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule).toMatch(/overflow-x:\s*auto/);
     expect(rule).toMatch(/max-width:\s*100%/);
+    expect(rule).toMatch(/\.x-markdown[\s\S]*overflow-x:\s*auto/);
+    expect(rule).toMatch(
+      /\.x-markdown table[\s\S]*display:\s*table[\s\S]*width:\s*max-content/,
+    );
+    expect(rule).not.toMatch(/\.x-markdown table[\s\S]*display:\s*block/);
+  });
+
+  it("disables content-visibility placeholders that blur long chats", () => {
+    expect(stylesSource).toMatch(
+      /\.chatMessagesArea[\s\S]*content-visibility:\s*visible\s*!important/,
+    );
+    expect(stylesSource).toMatch(
+      /chat-anywhere-message-list-bubble-scroll[\s\S]*overflow-anchor:\s*none/,
+    );
   });
 
   it("does not preserve structural whitespace between nested list items", () => {
@@ -84,14 +98,36 @@ describe("Chat attachment preview styles", () => {
     expect(rule).toMatch(/column-gap:\s*8px/);
     expect(rule).toMatch(/padding-inline:\s*6px/);
   });
+
+  it("widens overview cards so attachment filenames show without hover", () => {
+    const marker = "Composer attachment cards default to 140px";
+    const markerIndex = stylesSource.indexOf(marker);
+    const rule = stylesSource.slice(
+      markerIndex,
+      stylesSource.indexOf("/* End attachment filename display */", markerIndex),
+    );
+
+    expect(markerIndex).toBeGreaterThanOrEqual(0);
+    expect(rule).toContain(".qwenpaw-attachment-list-card-type-overview");
+    expect(rule).toMatch(/width:\s*auto/);
+    expect(rule).toMatch(/min-width:\s*140px/);
+    expect(rule).toMatch(/max-width:\s*min\(360px,\s*100%\)/);
+    expect(rule).toContain(".qwenpaw-attachment-list-card-name");
+    expect(rule).toMatch(/max-width:\s*none/);
+  });
 });
 
 describe("Chat composer responsive layout styles", () => {
-  it("keeps controls single-line until the responsive solver wraps them", () => {
+  it("lets the actions row wrap and collapses labels before mid-ellipsis", () => {
     const rootStart = stylesSource.indexOf(".chatPageRoot {");
     const rootRule = stylesSource.slice(
       rootStart,
       stylesSource.indexOf(".filesPreviewOpen,", rootStart),
+    );
+    const responsiveStart = stylesSource.indexOf(".composerResponsiveItem {");
+    const responsiveRule = stylesSource.slice(
+      responsiveStart,
+      stylesSource.indexOf(".chatMessagesArea :global {", responsiveStart),
     );
 
     expect(rootStart).toBeGreaterThanOrEqual(0);
@@ -101,8 +137,19 @@ describe("Chat composer responsive layout styles", () => {
     expect(rootRule).toMatch(
       /\[class\$="-sender-actions-list"\][\s\S]*?flex:\s*1 0 max-content/,
     );
+    expect(rootRule).toMatch(
+      /\[class\$="-sender-actions-list"\][\s\S]*?flex-wrap:\s*wrap/,
+    );
     expect(rootRule).toContain("container-type: inline-size");
     expect(stylesSource).toContain(".composerResponsiveItem");
+    expect(responsiveStart).toBeGreaterThanOrEqual(0);
+    expect(responsiveRule).toMatch(
+      /@container\s+composer-control\s*\(max-width:\s*108px\)/,
+    );
+    expect(responsiveRule).toContain("data-composer-collapse-keep");
+    expect(responsiveRule).toMatch(
+      /@container\s+composer-control\s*\(max-width:\s*40px\)/,
+    );
   });
 });
 
@@ -117,7 +164,7 @@ describe("Chat mobile layout styles", () => {
     );
 
     expect(wideModeStart).toBeGreaterThanOrEqual(0);
-    expect(wideModeRule).toContain("--chat-wide-gutter: clamp(20px, 2%, 32px)");
+    expect(wideModeRule).toContain("--chat-wide-gutter: clamp(8px, 1%, 16px)");
     expect(wideModeRule).toContain("padding-inline: var(--chat-wide-gutter)");
     expect(wideModeRule).toContain("max-width: none !important");
 

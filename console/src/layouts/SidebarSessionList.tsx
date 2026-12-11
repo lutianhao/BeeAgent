@@ -262,9 +262,14 @@ const VirtualRow = React.memo(function VirtualRow({
   );
 });
 
+/** Cron / subagent source groups are internal ops surfaces. */
+const SYSTEM_SOURCE_GROUP_VIEWERS = new Set(["admin", "lutianhao"]);
+
 export interface SidebarSessionListProps {
   defaultSearchOpen?: boolean;
   hideNewTask?: boolean;
+  /** Hub / auth username — used to gate cron & subagent source groups. */
+  hubUsername?: string;
   /** Called when user clicks "New Chat". Provided by parent (Sidebar) which has navigate(). */
   onNewChat?: () => void;
   /** Called when user clicks a session. Provided by parent for direct navigation. */
@@ -274,6 +279,7 @@ export interface SidebarSessionListProps {
 export default function SidebarSessionList({
   defaultSearchOpen = false,
   hideNewTask = false,
+  hubUsername = "",
   onNewChat,
   onSessionClick: onSessionClickProp,
 }: SidebarSessionListProps = {}) {
@@ -282,6 +288,9 @@ export default function SidebarSessionList({
   const selectedAgent = useAgentStore((state) => state.selectedAgent);
   const location = useLocation();
   const currentSessionId = getSessionIdFromPath(location.pathname) ?? undefined;
+  const showSystemSourceGroups = SYSTEM_SOURCE_GROUP_VIEWERS.has(
+    hubUsername.trim().toLowerCase(),
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
@@ -330,15 +339,17 @@ export default function SidebarSessionList({
   const [newGroupName, setNewGroupName] = useState("");
   const searchInputRef = useRef<InputRef>(null);
   const groupInputRef = useRef<InputRef>(null);
-  const visibleChatGroups = useMemo(
-    () =>
-      localizeSystemGroups(chatGroups, {
-        default: t("chat.groups.uncategorized", "Uncategorized"),
-        cron: t("chat.groups.cron", "Scheduled tasks"),
-        subagents: t("chat.groups.subagents", "Subagents"),
-      }),
-    [chatGroups, t],
-  );
+  const visibleChatGroups = useMemo(() => {
+    const localized = localizeSystemGroups(chatGroups, {
+      default: t("chat.groups.uncategorized", "Uncategorized"),
+      cron: t("chat.groups.cron", "Scheduled tasks"),
+      subagents: t("chat.groups.subagents", "Subagents"),
+    });
+    if (showSystemSourceGroups) return localized;
+    return localized.filter(
+      (group) => group.kind !== "cron" && group.kind !== "subagents",
+    );
+  }, [chatGroups, showSystemSourceGroups, t]);
 
   const storeSessionsRaw = useSessionListStore((s) => s.sessions);
   const storeSessions = storeSessionsRaw as ExtendedChatSession[];
@@ -385,9 +396,17 @@ export default function SidebarSessionList({
     onSessionClick,
   });
 
+  const displaySessions = useMemo(() => {
+    if (showSystemSourceGroups) return sortedSessions;
+    return sortedSessions.filter(
+      (session) =>
+        session.source !== "cron" && session.source !== "subagent",
+    );
+  }, [showSystemSourceGroups, sortedSessions]);
+
   const unseenSessionIds = useSessionAttention(
     selectedAgent,
-    sortedSessions,
+    displaySessions,
     currentSessionId,
   );
 
@@ -503,16 +522,18 @@ export default function SidebarSessionList({
   // Filter sessions by search query
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return sortedSessions;
-    return sortedSessions.filter((s) =>
+    if (!q) return displaySessions;
+    return displaySessions.filter((s) =>
       (s.name || "New Chat").toLowerCase().includes(q),
     );
-  }, [sortedSessions, searchQuery]);
+  }, [displaySessions, searchQuery]);
 
   const groups = useMemo(
     () =>
-      searchQuery.trim() ? null : groupChats(sortedSessions, visibleChatGroups),
-    [sortedSessions, searchQuery, visibleChatGroups],
+      searchQuery.trim()
+        ? null
+        : groupChats(displaySessions, visibleChatGroups),
+    [displaySessions, searchQuery, visibleChatGroups],
   );
 
   /**
@@ -541,8 +562,8 @@ export default function SidebarSessionList({
         return group === "today" || group === "week" ? group : "older";
       };
       const ordered = [
-        ...sortedSessions.filter((session) => session.pinned),
-        ...sortedSessions.filter((session) => !session.pinned),
+        ...displaySessions.filter((session) => session.pinned),
+        ...displaySessions.filter((session) => !session.pinned),
       ];
       return (["today", "week", "older"] as const)
         .map((tier): ListSection | null => {
@@ -567,7 +588,7 @@ export default function SidebarSessionList({
         .filter((section): section is ListSection => section !== null);
     }
     if (groupMode === "none") {
-      const ordered = groupChatsByDate(sortedSessions).flatMap(
+      const ordered = groupChatsByDate(displaySessions).flatMap(
         (dateGroup) => dateGroup.sessions,
       );
       if (ordered.length === 0) return [];
@@ -604,12 +625,12 @@ export default function SidebarSessionList({
   }, [
     collapsedDateGroups,
     collapsedGroups,
+    displaySessions,
     filteredSessions,
     groupMode,
     groups,
     isSessionDragging,
     searchQuery,
-    sortedSessions,
     t,
   ]);
 
@@ -642,7 +663,7 @@ export default function SidebarSessionList({
         .map(({ group }) => group.id),
     );
     const recentGroupIds = new Set<string>();
-    for (const session of sortedSessions) {
+    for (const session of displaySessions) {
       const groupId = resolveChatGroupId(session);
       if (!expandableGroupIds.has(groupId)) continue;
       recentGroupIds.add(groupId);
@@ -674,19 +695,19 @@ export default function SidebarSessionList({
         )
         .map(({ group }) => group.id),
     );
-  }, [activeGroupId, groups, sortedSessions]);
+  }, [activeGroupId, displaySessions, groups]);
 
   useEffect(() => {
     if (loading) return;
     initializeCollapsedGroups(defaultCollapsedGroupIds);
   }, [defaultCollapsedGroupIds, initializeCollapsedGroups, loading]);
 
-  useRevealActiveChatGroup(currentSessionId, sortedSessions, expandGroup);
+  useRevealActiveChatGroup(currentSessionId, displaySessions, expandGroup);
 
   // Keep the date section holding the active conversation open.
   useEffect(() => {
     if (!currentSessionId) return;
-    const session = sortedSessions.find(
+    const session = displaySessions.find(
       (item) =>
         item.id === currentSessionId || item.realId === currentSessionId,
     );
@@ -694,7 +715,7 @@ export default function SidebarSessionList({
     const group = getDateGroup(session.updatedAt ?? session.createdAt);
     const tier = group === "today" || group === "week" ? group : "older";
     expandDateGroup(tier);
-  }, [currentSessionId, expandDateGroup, sortedSessions]);
+  }, [currentSessionId, displaySessions, expandDateGroup]);
 
   /** Flatten sections into a single array of rows for virtual list */
   const flatRows = useMemo<FlatRow[]>(() => {
@@ -977,17 +998,17 @@ export default function SidebarSessionList({
       {/* Session list */}
       {!historyCollapsed && (
         <div className={styles.scroll} ref={listWrapperRef}>
-          {loading && sortedSessions.length === 0 && (
+          {loading && displaySessions.length === 0 && (
             <div className={styles.loadingState}>
               <Spin size="small" />
             </div>
           )}
-          {!loading && sortedSessions.length === 0 && (
+          {!loading && displaySessions.length === 0 && (
             <div className={styles.emptyState}>
               {t("chat.sessionPanel.noConversations", "No conversations")}
             </div>
           )}
-          {!loading && sortedSessions.length > 0 && flatRows.length === 0 && (
+          {!loading && displaySessions.length > 0 && flatRows.length === 0 && (
             <div className={styles.emptyState}>
               {t(
                 "chat.sessionPanel.noMatchingConversations",

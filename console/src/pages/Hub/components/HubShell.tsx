@@ -41,9 +41,11 @@ export default function HubShell(props: Props) {
   const [open, setOpen] = useState(false);
   const order: Section[] = [
     "overview",
+    "org-governance",
     "runtimes",
     "users",
     "rbac",
+    "organizations",
     "models",
     "credentials",
     "audit",

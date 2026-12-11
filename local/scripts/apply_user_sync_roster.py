@@ -70,6 +70,59 @@ def _ensure_system_roles(con: sqlite3.Connection) -> None:
         )
 
 
+def _ensure_custom_roles(
+    con: sqlite3.Connection,
+    custom_roles: dict[str, Any],
+    *,
+    dry_run: bool,
+) -> int:
+    """Upsert non-system roles declared in roster ``custom_roles``."""
+    from qwenpaw.hub.rbac import store
+
+    if not custom_roles:
+        return 0
+    changed = 0
+    for role_id, meta in custom_roles.items():
+        if not isinstance(meta, dict):
+            print(f"  ! custom role {role_id}: invalid meta, skip")
+            continue
+        name = str(meta.get("name") or role_id)
+        description = str(meta.get("description") or "").strip()
+        permissions = [str(p) for p in (meta.get("permissions") or [])]
+        row = con.execute(
+            "SELECT name, description, permissions_json, is_system "
+            "FROM hub_rbac_roles WHERE role_id = ?",
+            (role_id,),
+        ).fetchone()
+        if row is not None and bool(row["is_system"]):
+            print(f"  ! custom role {role_id}: is_system=1, refuse overwrite")
+            continue
+        same = False
+        if row is not None:
+            same = (
+                str(row["name"]) == name
+                and str(row["description"] or "").strip() == description
+                and json.loads(row["permissions_json"]) == permissions
+            )
+        if same:
+            print(f"  custom role unchanged: {role_id}")
+            continue
+        print(f"  custom role upsert: {role_id} ({len(permissions)} perms)")
+        if dry_run:
+            changed += 1
+            continue
+        store.upsert_role(
+            con,
+            role_id=role_id,
+            name=name,
+            description=description,
+            permissions=permissions,
+            is_system=False,
+        )
+        changed += 1
+    return changed
+
+
 def _apply_user_roles(
     con: sqlite3.Connection,
     *,
@@ -97,6 +150,142 @@ def _apply_user_roles(
     )
 
 
+def _ensure_organizations(
+    con: sqlite3.Connection,
+    organizations: dict[str, Any],
+    *,
+    created_by: str,
+    dry_run: bool,
+) -> int:
+    from qwenpaw.hub.organizations import store as org_store
+
+    if not organizations:
+        return 0
+    org_store.ensure_organizations_schema(con)
+    changed = 0
+    for org_id, meta in organizations.items():
+        if not isinstance(meta, dict):
+            print(f"  ! org {org_id}: invalid meta, skip")
+            continue
+        name = str(meta.get("name") or org_id)
+        description = str(meta.get("description") or "")
+        existing = org_store.get_organization(con, org_id)
+        if (
+            existing
+            and existing.get("name") == name
+            and existing.get("description") == description
+        ):
+            print(f"  org unchanged: {org_id}")
+            continue
+        print(f"  org upsert: {org_id} ({name})")
+        if dry_run:
+            changed += 1
+            continue
+        org_store.upsert_organization(
+            con,
+            org_id=org_id,
+            name=name,
+            description=description,
+            created_by=created_by,
+        )
+        changed += 1
+    return changed
+
+
+def _apply_user_orgs(
+    con: sqlite3.Connection,
+    *,
+    user_id: str,
+    username: str,
+    orgs: list[Any],
+    assigned_by: str,
+    dry_run: bool,
+) -> int:
+    """Re-assert org memberships when roster declares ``orgs`` (incl. empty)."""
+    from qwenpaw.hub.organizations import store as org_store
+
+    org_store.ensure_organizations_schema(con)
+    wanted: dict[str, str] = {}
+    for item in orgs or []:
+        if isinstance(item, str):
+            wanted[item.strip()] = "member"
+            continue
+        if not isinstance(item, dict):
+            continue
+        oid = str(item.get("org_id") or "").strip()
+        if not oid:
+            continue
+        role = str(item.get("member_role") or "member").strip().lower()
+        if role not in {"member", "admin"}:
+            role = "member"
+        wanted[oid] = role
+
+    current_rows = org_store.list_user_orgs(con, user_id)
+    current = {r["org_id"]: r["member_role"] for r in current_rows}
+    if current == wanted:
+        print(f"  orgs unchanged: {sorted(wanted.items()) or '(none)'}")
+        return 0
+    print(f"  orgs {sorted(current.items())} → {sorted(wanted.items()) or '(none)'}")
+    if dry_run:
+        return 1
+    # Hub admin must stay org-less when roster says so.
+    for oid in list(current):
+        if oid not in wanted:
+            org_store.remove_member(con, org_id=oid, user_id=user_id)
+    for oid, role in wanted.items():
+        org_store.set_member(
+            con,
+            org_id=oid,
+            user_id=user_id,
+            member_role=role,
+            assigned_by=assigned_by,
+        )
+    _ = username
+    return 1
+
+
+def _apply_skill_org_grants(
+    con: sqlite3.Connection,
+    grants: dict[str, Any],
+    *,
+    granted_by: str,
+    dry_run: bool,
+) -> int:
+    from qwenpaw.hub.skill_grants import store as skill_grants_store
+
+    if grants is None:
+        return 0
+    skill_grants_store.ensure_skill_grants_schema(con)
+    changed = 0
+    for skill_key, org_ids in grants.items():
+        key = str(skill_key).strip()
+        if not key:
+            continue
+        wanted = [str(x).strip() for x in (org_ids or []) if str(x).strip()]
+        current = [
+            g["org_id"]
+            for g in skill_grants_store.list_grants(con, skill_key=key)
+        ]
+        if sorted(current) == sorted(wanted):
+            print(f"  skill grants unchanged: {key} → {wanted or 'platform'}")
+            continue
+        print(
+            f"  skill grants {key}: {current or 'platform'} → "
+            f"{wanted or 'platform'}",
+        )
+        if dry_run:
+            changed += 1
+            continue
+        skill_grants_store.replace_grants_for_skill(
+            con,
+            skill_key=key,
+            org_ids=wanted,
+            granted_by=granted_by,
+        )
+        changed += 1
+    return changed
+
+
 def _skill_id_by_name(con: sqlite3.Connection, name: str) -> str | None:
     row = con.execute(
         "SELECT skill_id FROM hub_org_skills "
@@ -105,6 +294,14 @@ def _skill_id_by_name(con: sqlite3.Connection, name: str) -> str | None:
         (name,),
     ).fetchone()
     return str(row["skill_id"]) if row else None
+
+
+def _user_org_ids(con: sqlite3.Connection, user_id: str) -> list[str]:
+    rows = con.execute(
+        "SELECT org_id FROM hub_org_members WHERE user_id = ?",
+        (user_id,),
+    ).fetchall()
+    return [str(r["org_id"]) for r in rows if str(r["org_id"] or "").strip()]
 
 
 def _ensure_org_installs(
@@ -119,6 +316,8 @@ def _ensure_org_installs(
     from qwenpaw.hub.org_skills.service import OrgSkillsService
 
     service = OrgSkillsService(HUB_CONTROL_DB)
+    with _connect(HUB_CONTROL_DB) as con:
+        viewer_org_ids = _user_org_ids(con, user_id)
     changed = 0
     for name in skill_names:
         with _connect(HUB_CONTROL_DB) as con:
@@ -135,6 +334,7 @@ def _ensure_org_installs(
                 user_id=user_id,
                 is_hub_member=True,
                 force=False,
+                viewer_org_ids=viewer_org_ids,
             )
             print(f"  ensured org skill install: {name}")
             changed += 1
@@ -162,9 +362,27 @@ def apply_roster(
     changed = 0
     with _connect(HUB_CONTROL_DB) as con:
         _ensure_system_roles(con)
+        custom_roles = dict(roster.get("custom_roles") or {})
+        if custom_roles:
+            print("\n# custom_roles")
+            changed += _ensure_custom_roles(
+                con,
+                custom_roles,
+                dry_run=dry_run,
+            )
         by_name = _users_by_username(con)
         admin_row = by_name.get("admin")
         assigned_by = str(admin_row["user_id"] if admin_row else "roster-apply")
+
+        orgs_cfg = dict(roster.get("organizations") or {})
+        if orgs_cfg:
+            print("\n# organizations")
+            changed += _ensure_organizations(
+                con,
+                orgs_cfg,
+                created_by=assigned_by,
+                dry_run=dry_run,
+            )
 
         # Warn about DB users not in roster
         for username in sorted(by_name):
@@ -213,6 +431,16 @@ def apply_roster(
             if before != after:
                 changed += 1
 
+            if "orgs" in cfg:
+                changed += _apply_user_orgs(
+                    con,
+                    user_id=str(row["user_id"]),
+                    username=username,
+                    orgs=list(cfg.get("orgs") or []),
+                    assigned_by=assigned_by,
+                    dry_run=dry_run,
+                )
+
             sync = dict(cfg.get("sync") or {})
             print(
                 "  sync:"
@@ -224,6 +452,15 @@ def apply_roster(
             notes = list(cfg.get("refresh_notes") or [])
             for note in notes:
                 print(f"  · {note}")
+
+        if "skill_org_grants" in roster:
+            print("\n# skill_org_grants")
+            changed += _apply_skill_org_grants(
+                con,
+                dict(roster.get("skill_org_grants") or {}),
+                granted_by=assigned_by,
+                dry_run=dry_run,
+            )
 
         # Unlisted users → ensure default_role
         for username, row in sorted(by_name.items()):

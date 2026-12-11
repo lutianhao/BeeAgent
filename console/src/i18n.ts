@@ -1,13 +1,14 @@
 import { createInstance, type BackendModule, type ReadCallback } from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./locales/en.json";
+import zh from "./locales/zh.json";
 
 type LocaleResource = Record<string, unknown>;
 
 export const localeLoaders = {
   en: () => Promise.resolve(en),
   ru: () => import("./locales/ru.json").then((module) => module.default),
-  zh: () => import("./locales/zh.json").then((module) => module.default),
+  zh: () => Promise.resolve(zh),
   ja: () => import("./locales/ja.json").then((module) => module.default),
   "pt-BR": () =>
     import("./locales/pt-BR.json").then((module) => module.default),
@@ -18,6 +19,7 @@ export const localeLoaders = {
 type SupportedLanguage = keyof typeof localeLoaders;
 
 const localeCache = new Map<SupportedLanguage, Promise<LocaleResource>>([
+  ["zh", Promise.resolve(zh)],
   ["en", Promise.resolve(en)],
 ]);
 
@@ -32,7 +34,7 @@ function resolveSupportedLanguage(language: string): SupportedLanguage {
   const byPrefix = (Object.keys(localeLoaders) as SupportedLanguage[]).find(
     (locale) => locale.toLowerCase().split("-")[0] === prefix,
   );
-  return byPrefix ?? "en";
+  return byPrefix ?? "zh";
 }
 
 export function loadLocale(language: string): Promise<LocaleResource> {
@@ -61,13 +63,13 @@ const localeBackend: BackendModule = {
           `Failed to load locale "${language}", falling back:`,
           error,
         );
-        callback(null, en);
+        callback(null, zh);
       });
   },
 };
 
-const initialLanguage =
-  localStorage.getItem("language") || navigator.language || "en";
+// BeeAgent / 汇银：未选择语言时默认中文（不再跟浏览器英文走）。
+const initialLanguage = localStorage.getItem("language") || "zh";
 const localeCodes = Object.keys(localeLoaders) as SupportedLanguage[];
 // nonExplicitSupportedLngs reduces a region-qualified code to its language
 // part before matching supportedLngs, so "pt-BR" is looked up as "pt" and
@@ -85,7 +87,7 @@ export const i18nReady = i18n
   .use(initReactI18next)
   .init({
     lng: initialLanguage,
-    fallbackLng: "en",
+    fallbackLng: "zh",
     supportedLngs,
     nonExplicitSupportedLngs: true,
     partialBundledLanguages: true,

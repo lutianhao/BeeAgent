@@ -380,7 +380,7 @@ function AppInner({
   }, [effectiveFontSize]);
   const selectedTheme = isDark ? bailianDarkTheme : bailianTheme;
   const sparkTheme = (selectedTheme as { theme?: AntThemeConfig }).theme;
-  const lang = i18n.resolvedLanguage || i18n.language || "en";
+  const lang = i18n.resolvedLanguage || i18n.language || "zh";
   const antdLocale = useUiLocale(lang);
 
   useEffect(() => {

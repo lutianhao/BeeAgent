@@ -116,12 +116,26 @@ function failedSendFile(path: string, serializedOutput = false) {
 }
 
 describe("ResponseArtifactList", () => {
-  it("renders each file as a flat preview entry", () => {
-    render(
+  it("does not surface write/edit/append as delivery cards", () => {
+    const { container } = render(
       <ResponseArtifactList
         messages={[
           ...successfulFileIo("snack-shop/public/main.js"),
-          ...successfulFileIo("snack-shop/package.json"),
+          ...successfulFileIo("notes.md", "edit_file"),
+          ...successfulFileIo("journal.md", "append_file"),
+        ]}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders each sent file as a flat preview entry", () => {
+    render(
+      <ResponseArtifactList
+        messages={[
+          ...successfulSendFile("snack-shop/public/main.js"),
+          ...successfulSendFile("snack-shop/package.json"),
         ]}
       />,
     );
@@ -129,28 +143,15 @@ describe("ResponseArtifactList", () => {
     expect(screen.getByText("main.js")).toBeInTheDocument();
     expect(screen.getByText("snack-shop/public/main.js")).toBeInTheDocument();
     expect(screen.getByText("package.json")).toBeInTheDocument();
-    expect(screen.getAllByText("已新增")).toHaveLength(2);
-    expect(screen.getAllByText("已新增")[0].tagName).toBe("SMALL");
-  });
-
-  it("marks edit and append operations as modified", () => {
-    render(
-      <ResponseArtifactList
-        messages={[
-          ...successfulFileIo("notes.md", "edit_file"),
-          ...successfulFileIo("journal.md", "append_file"),
-        ]}
-      />,
-    );
-
-    expect(screen.getAllByText("已修改")).toHaveLength(2);
+    expect(screen.getAllByText("已发送")).toHaveLength(2);
+    expect(screen.getAllByText("已发送")[0].tagName).toBe("SMALL");
   });
 
   it("collapses files beyond two rows and allows expanding them", () => {
     render(
       <ResponseArtifactList
         messages={Array.from({ length: 3 }, (_, index) =>
-          successfulFileIo(`file-${index}.md`),
+          successfulSendFile(`file-${index}.md`),
         ).flat()}
       />,
     );
@@ -169,7 +170,7 @@ describe("ResponseArtifactList", () => {
     render(
       <ResponseArtifactList
         messages={Array.from({ length: 5 }, (_, index) =>
-          successfulFileIo(`wide-${index}.md`),
+          successfulSendFile(`wide-${index}.md`),
         ).flat()}
       />,
     );
@@ -187,7 +188,9 @@ describe("ResponseArtifactList", () => {
     const listener = vi.fn();
     window.addEventListener("qwenpaw:open-file-preview", listener);
     render(
-      <ResponseArtifactList messages={successfulFileIo("reports/final.md")} />,
+      <ResponseArtifactList
+        messages={successfulSendFile("reports/final.md")}
+      />,
     );
 
     fireEvent.click(
@@ -231,7 +234,49 @@ describe("ResponseArtifactList", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders a live SSE file by pairing its tool call and result", () => {
+  it("pairs live SSE send_file call and result into a delivery card", () => {
+    const liveOutput = [
+      {
+        id: "send-call",
+        type: "tool_call",
+        content: [
+          {
+            data: {
+              call_id: "send-call",
+              name: "send_file_to_user",
+              arguments: JSON.stringify({ file_path: "result.md" }),
+            },
+          },
+        ],
+      },
+      {
+        id: "send-output",
+        type: "tool_call_output",
+        content: [
+          {
+            data: {
+              call_id: "send-call",
+              state: "success",
+              output: [
+                {
+                  type: "data",
+                  source: { type: "base64", data: "abc" },
+                  name: "result.md",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+    render(<ResponseArtifactList messages={liveOutput} />);
+
+    expect(
+      screen.getByRole("button", { name: "result.md result.md" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not surface unpaired write_file live SSE as a delivery card", () => {
     const liveOutput = [
       {
         id: "write-call",
@@ -252,11 +297,11 @@ describe("ResponseArtifactList", () => {
         content: [{ data: { call_id: "write-call", state: "success" } }],
       },
     ];
-    render(<ResponseArtifactList messages={liveOutput} />);
+    const { container } = render(
+      <ResponseArtifactList messages={liveOutput} />,
+    );
 
-    expect(
-      screen.getByRole("button", { name: "result.md result.md" }),
-    ).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("does not show failed file operations", () => {
@@ -293,6 +338,26 @@ describe("ResponseArtifactList", () => {
 
     expect(screen.getByText("summary.pdf")).toBeInTheDocument();
     expect(screen.getByText("reports/summary.pdf")).toBeInTheDocument();
+  });
+
+  it("hides intermediate write_file helpers when send_file_to_user delivered", () => {
+    render(
+      <ResponseArtifactList
+        messages={[
+          ...successfulFileIo("build_docx.py"),
+          ...successfulSendFile("台州银行报告.docx"),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "台州银行报告.docx 台州银行报告.docx",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("已发送")).toBeInTheDocument();
+    expect(screen.queryByText("build_docx.py")).not.toBeInTheDocument();
+    expect(screen.queryByText("已新增")).not.toBeInTheDocument();
   });
 
   it("surfaces a sent file from serialized chat history output", () => {

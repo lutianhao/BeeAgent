@@ -51,6 +51,11 @@ LOG_DIR="${LOG_DIR:-$RUN_DIR/logs}"
 PID_FILE="${PID_FILE:-$RUN_DIR/qwenpaw-hub.pid}"
 LOG_FILE="${LOG_FILE:-$LOG_DIR/qwenpaw-hub.log}"
 SECRETS_DIR="${SECRETS_DIR:-$LOCAL_DIR/secrets}"
+# Hub data root (control.db + runtimes + org_skills…). Override if relocated.
+HUB_DATA_DIR="${HUB_DATA_DIR:-$HOME/.qwenpaw/hub}"
+# Daily archives live here; keep BACKUP_RETAIN_DAYS most recent.
+BACKUP_DIR="${BACKUP_DIR:-$LOCAL_DIR/backups/hub}"
+BACKUP_RETAIN_DAYS="${BACKUP_RETAIN_DAYS:-3}"
 
 mkdir -p "$RUN_DIR" "$LOG_DIR"
 
@@ -79,6 +84,12 @@ load_secrets() {
     # shellcheck disable=SC1090
     set -a
     source "$SECRETS_DIR/ark.env"
+    set +a
+  fi
+  if [[ -f "$SECRETS_DIR/oss.env" ]]; then
+    # shellcheck disable=SC1090
+    set -a
+    source "$SECRETS_DIR/oss.env"
     set +a
   fi
 }
@@ -145,6 +156,9 @@ show_help() {
   restart            重启 Hub
   status             查看运行状态与健康检查
   logs [-f]          查看日志（-f 跟踪）
+  backup             备份 Hub 数据目录（SQLite 在线 .backup + 文件树；默认保留 ${BACKUP_RETAIN_DAYS} 天）
+  install-backup-cron  安装每天 02:30 备份 + 03:00 回收站清理 crontab
+  purge-org-skills [天数]  物理清理回收站中超过 N 天的软删技能（默认 7）
   sync-users [--dry-run] 按 hub_rbac/user_sync_roster.yaml 重申各用户 RBAC/安装期望
   sync-skills [--force]  先 sync-users，再同步官方 Skills 到全部运行时（推荐）
   provision-defaults 为全部运行时注入 DeepSeek 模型 + web_search/web_fetch
@@ -159,6 +173,9 @@ show_help() {
   HUB_CONFIG         默认 \$QWENPAW_DIR/hub.yaml
   FORCE_PUBLIC       默认 1（监听非本机时需要）
   QWENPAW_DIR        默认 \$ROOT/QwenPaw
+  HUB_DATA_DIR       默认 \$HOME/.qwenpaw/hub
+  BACKUP_DIR         默认 \$LOCAL/backups/hub
+  BACKUP_RETAIN_DAYS 默认 3
 
 密钥文件:
   $SECRETS_DIR/deepseek.env   # DEEPSEEK_API_KEY=...
@@ -169,9 +186,20 @@ show_help() {
   $0 status
   $0 logs -f
   $0 restart
+  $0 backup
+  $0 install-backup-cron
   $0 sync-users
   $0 sync-skills --force
 EOF
+}
+
+_python_hub() {
+  # Prefer repo source tree so local patches apply without reinstall.
+  local src="$QWENPAW_DIR/src"
+  if [[ -d "$src/qwenpaw" ]]; then
+    export PYTHONPATH="${src}${PYTHONPATH:+:$PYTHONPATH}"
+  fi
+  python3 "$@"
 }
 
 do_sync_users() {
@@ -179,12 +207,13 @@ do_sync_users() {
   local roster="$LOCAL_DIR/hub_rbac/user_sync_roster.yaml"
   [[ -f "$script" ]] || { err "缺少 $script"; exit 1; }
   [[ -f "$roster" ]] || { err "缺少用户同步清单: $roster"; exit 1; }
+  conda_ready
   load_secrets
   info "按用户同步清单重申 RBAC / 组织技能安装: $roster"
   if [[ "${1:-}" == "--dry-run" ]]; then
-    python3 "$script" --roster "$roster" --dry-run
+    _python_hub "$script" --roster "$roster" --dry-run
   else
-    python3 "$script" --roster "$roster"
+    _python_hub "$script" --roster "$roster"
   fi
   ok "用户同步清单已应用"
 }
@@ -192,9 +221,10 @@ do_sync_users() {
 do_provision_defaults() {
   local script="$SCRIPT_DIR/provision_runtime_defaults.py"
   [[ -f "$script" ]] || { err "缺少 $script"; exit 1; }
+  conda_ready
   load_secrets
   info "为全部 Hub 运行时注入 DeepSeek 默认模型/工具"
-  python3 "$script"
+  _python_hub "$script"
   ok "DeepSeek 默认配置已同步"
 }
 
@@ -205,14 +235,15 @@ do_sync_skills() {
   fi
   local script="$SCRIPT_DIR/sync_official_skills.py"
   [[ -f "$script" ]] || { err "缺少 $script"; exit 1; }
+  conda_ready
   load_secrets
   # 迭代期：先按 roster 纠正各用户 RBAC，再刷 runtime Skills/工具
   do_sync_users || warn "sync-users 失败（继续尝试 sync-skills）"
   info "同步官方 Skills: $ROOT_DIR/local/official_skills"
   if [[ "$force" -eq 1 ]]; then
-    python3 "$script" --force
+    _python_hub "$script" --force
   else
-    python3 "$script"
+    _python_hub "$script"
   fi
   ok "官方 Skills 已同步；专家 Agent 已停用，默认保持通用智能体"
 }
@@ -399,6 +430,151 @@ do_logs() {
   fi
 }
 
+_sqlite_online_backup() {
+  local src="$1"
+  local dest="$2"
+  mkdir -p "$(dirname "$dest")"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$src" ".backup '$dest'"
+  else
+    # Fallback: copy main file; WAL may lag — prefer installing sqlite3.
+    warn "sqlite3 不可用，改用 cp: $src"
+    cp -a "$src" "$dest"
+  fi
+}
+
+do_backup() {
+  local stamp retain staging archive
+  # Local calendar day so 02:30 Asia/Shanghai cron lands on the new day,
+  # not the previous UTC date (which would overwrite yesterday's archive).
+  stamp="$(date +%Y%m%d)"
+  retain="${BACKUP_RETAIN_DAYS}"
+  if ! [[ "$retain" =~ ^[1-9][0-9]*$ ]]; then
+    err "BACKUP_RETAIN_DAYS 必须是正整数，当前=$retain"
+    exit 1
+  fi
+  [[ -d "$HUB_DATA_DIR" ]] || { err "Hub 数据目录不存在: $HUB_DATA_DIR"; exit 1; }
+
+  mkdir -p "$BACKUP_DIR"
+  staging="$BACKUP_DIR/.staging-hub-$stamp-$$"
+  archive="$BACKUP_DIR/hub-$stamp.tar.gz"
+  rm -rf "$staging"
+  mkdir -p "$staging"
+
+  info "备份 Hub → $archive"
+  info "源目录: $HUB_DATA_DIR（在线备份，无需停服）"
+
+  # 1) Consistent SQLite snapshots (control + per-workspace history).
+  if [[ -f "$HUB_DATA_DIR/control.db" ]]; then
+    _sqlite_online_backup "$HUB_DATA_DIR/control.db" "$staging/control.db"
+  fi
+  while IFS= read -r -d '' db; do
+    local rel dest
+    rel="${db#"$HUB_DATA_DIR"/}"
+    dest="$staging/$rel"
+    _sqlite_online_backup "$db" "$dest"
+  done < <(find "$HUB_DATA_DIR" -type f \( -name 'history.db' -o -name 'avatars.sqlite3' \) -print0 2>/dev/null)
+
+  # 2) Rest of the tree (skills zips, memory md, workspaces…); skip live WAL/shm
+  #    and replace SQLite files with the snapshots from step 1.
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -a \
+      --exclude 'control.db' \
+      --exclude 'control.db-wal' \
+      --exclude 'control.db-shm' \
+      --exclude 'history.db' \
+      --exclude 'history.db-wal' \
+      --exclude 'history.db-shm' \
+      --exclude 'avatars.sqlite3' \
+      --exclude 'avatars.sqlite3-wal' \
+      --exclude 'avatars.sqlite3-shm' \
+      --exclude '*/.cache/**' \
+      --exclude '*/node_modules/**' \
+      --exclude '*/tmp/**' \
+      "$HUB_DATA_DIR"/ "$staging"/
+  else
+    warn "rsync 不可用，使用 tar 拷贝（仍排除 WAL/shm）"
+    tar -C "$HUB_DATA_DIR" \
+      --exclude='control.db' \
+      --exclude='control.db-wal' \
+      --exclude='control.db-shm' \
+      --exclude='history.db' \
+      --exclude='history.db-wal' \
+      --exclude='history.db-shm' \
+      --exclude='avatars.sqlite3' \
+      --exclude='*/.cache' \
+      --exclude='*/node_modules' \
+      --exclude='*/tmp' \
+      -cf - . | tar -C "$staging" -xf -
+  fi
+
+  # Re-assert sqlite snapshots after rsync (in case exclude missed a path).
+  if [[ -f "$HUB_DATA_DIR/control.db" ]]; then
+    _sqlite_online_backup "$HUB_DATA_DIR/control.db" "$staging/control.db"
+  fi
+
+  tar -C "$staging" -czf "$archive.tmp" .
+  mv -f "$archive.tmp" "$archive"
+  rm -rf "$staging"
+
+  # 3) Rolling retention: keep only the newest N daily archives.
+  mapfile -t old_archives < <(
+    ls -1t "$BACKUP_DIR"/hub-*.tar.gz 2>/dev/null || true
+  )
+  if ((${#old_archives[@]} > retain)); then
+    local i
+    for ((i = retain; i < ${#old_archives[@]}; i++)); do
+      info "删除过期备份: ${old_archives[$i]}"
+      rm -f "${old_archives[$i]}"
+    done
+  fi
+
+  ok "备份完成: $archive ($(du -h "$archive" | awk '{print $1}'))"
+  info "保留最近 ${retain} 份；目录: $BACKUP_DIR"
+  ls -lh "$BACKUP_DIR"/hub-*.tar.gz 2>/dev/null || true
+}
+
+do_install_backup_cron() {
+  local backup_line purge_line backup_marker purge_marker tmp
+  backup_marker="# beeagent-hub-backup"
+  purge_marker="# beeagent-hub-purge-org-skills"
+  backup_line="30 2 * * * HUB_DATA_DIR='$HUB_DATA_DIR' BACKUP_DIR='$BACKUP_DIR' BACKUP_RETAIN_DAYS='$BACKUP_RETAIN_DAYS' '$SCRIPT_DIR/manage.sh' backup >>'$LOG_DIR/hub-backup.log' 2>&1 $backup_marker"
+  purge_line="0 3 * * * HUB_DATA_DIR='$HUB_DATA_DIR' '$SCRIPT_DIR/manage.sh' purge-org-skills 7 >>'$LOG_DIR/hub-purge-org-skills.log' 2>&1 $purge_marker"
+  tmp="$(mktemp)"
+  crontab -l 2>/dev/null \
+    | grep -v "$backup_marker" \
+    | grep -v "$purge_marker" >"$tmp" || true
+  echo "$backup_line" >>"$tmp"
+  echo "$purge_line" >>"$tmp"
+  crontab "$tmp"
+  rm -f "$tmp"
+  ok "已安装每日 02:30 备份 + 03:00 回收站清理 crontab"
+  info "备份日志: $LOG_DIR/hub-backup.log（保留 ${BACKUP_RETAIN_DAYS} 天）"
+  info "清理日志: $LOG_DIR/hub-purge-org-skills.log（软删超过 7 天）"
+  crontab -l | grep -E 'beeagent-hub-(backup|purge-org-skills)' || true
+}
+
+do_purge_org_skills() {
+  local days="${1:-7}"
+  if ! [[ "$days" =~ ^[1-9][0-9]*$ ]]; then
+    err "天数须为正整数，当前=$days"
+    exit 1
+  fi
+  conda_ready
+  load_secrets
+  info "清理回收站中超过 ${days} 天的组织技能…"
+  HUB_DATA_DIR="$HUB_DATA_DIR" python - <<PY
+from pathlib import Path
+import os
+from qwenpaw.hub.org_skills.service import OrgSkillsService
+db = Path(os.environ.get("HUB_DATA_DIR", str(Path.home() / ".qwenpaw/hub"))) / "control.db"
+svc = OrgSkillsService(db)
+purged = svc.purge_deleted(older_than_days=int("${days}"))
+print(f"purged={len(purged)} ids={purged}")
+PY
+  ok "回收站清理完成（保留天数=${days}）"
+}
+
 cmd="${1:-help}"
 shift || true
 
@@ -408,6 +584,9 @@ case "$cmd" in
   restart) do_restart ;;
   status)  do_status ;;
   logs)    do_logs "$@" ;;
+  backup)  do_backup ;;
+  install-backup-cron) do_install_backup_cron ;;
+  purge-org-skills) do_purge_org_skills "$@" ;;
   sync-users) do_sync_users "$@" ;;
   sync-skills) do_sync_skills "$@" ;;
   provision-defaults) do_provision_defaults ;;

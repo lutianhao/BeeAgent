@@ -72,10 +72,22 @@
       "emoji": "📊"
     },
     {
+      "name": "quanshang-xinxi-fenlei",
+      "display_name": "券商信息分类",
+      "description": "当用户需要对券商/证券类舆情做四分类（正面、负面、中性、噪音）或场景判定时使用；含客户投诉、监管处罚、研报口碑等，噪音逻辑对齐银行数据处理「明确无关才删」。",
+      "emoji": "🏦"
+    },
+    {
       "name": "yuqing-baogao",
       "display_name": "报告生成",
       "description": "当用户需要报告生成：银行舆情周报、月报、季度报或年报（周期性 Word 监测报告）时使用。入口统一，各周期模板独立。",
       "emoji": "📑"
+    },
+    {
+      "name": "shijian-fenxi",
+      "display_name": "事件分析",
+      "description": "当用户需要对具体事件撰写事件分析研究报告、舆情演进复盘、应对处置分析、媒体沟通建议与应对话术时使用。",
+      "emoji": "🧾"
     }
   ]
 }

@@ -94,7 +94,9 @@ import {
   isSpecializedPickerSkill,
   listPickerSkills,
   prepareSkillMessage,
+  useSkillPickerStore,
 } from "../../stores/skillPickerStore";
+import { useConsoleProfile } from "../../hooks/useConsoleProfile";
 import {
   prepareOrgKbMessage,
   useOrgKbModeStore,
@@ -193,6 +195,7 @@ import type {
   FilesDrawerEvent,
   FileTarget,
 } from "../../features/files-workspace/types";
+import { openFilePreviewOrDownload } from "../../features/files-workspace/openFilePreviewOrDownload";
 import { chatProjectDirectoryApi } from "../../api/modules/chatProjectDirectory";
 import { projectDirectoryApi } from "../../api/modules/projectDirectory";
 import {
@@ -325,6 +328,14 @@ type ComposerControlId =
   | "project-directory"
   | "approval";
 
+/** Always park these in the + tray (豆包 / Workbuddy style). */
+const COMPOSER_TRAY_IDS = new Set<ComposerControlId>([
+  "loop",
+  "model",
+  "org-knowledge",
+  "project-directory",
+]);
+
 const COMPOSER_ITEM_SELECTOR = "[data-composer-responsive-item]";
 
 function flexChildrenWidth(element: HTMLElement | null): number {
@@ -353,10 +364,14 @@ function ComposerResponsiveItem({
   children: ReactNode;
   id: ComposerControlId;
 }) {
+  const inTray = COMPOSER_TRAY_IDS.has(id);
   return (
     <span
-      className={styles.composerResponsiveItem}
+      className={
+        inTray ? styles.composerTrayItem : styles.composerResponsiveItem
+      }
       data-composer-responsive-item={id}
+      data-composer-tray={inTray ? "true" : undefined}
     >
       {children}
     </span>
@@ -1496,16 +1511,23 @@ export default function ChatPage() {
         target: FileTarget;
         trigger?: HTMLElement | null;
       }>;
-      dispatchFilesDrawer({
-        type: "OPEN_PREVIEW",
-        target: customEvent.detail.target,
-        trigger: customEvent.detail.trigger ?? null,
+      const target = customEvent.detail?.target;
+      if (!target) return;
+      openFilePreviewOrDownload(target, customEvent.detail.trigger ?? null, {
+        chatId: backendChatId,
+        projectDirOverride: pendingProjectDir,
+        openPreview: (nextTarget, trigger) =>
+          dispatchFilesDrawer({
+            type: "OPEN_PREVIEW",
+            target: nextTarget,
+            trigger,
+          }),
       });
     };
     window.addEventListener("qwenpaw:open-file-preview", openPreview);
     return () =>
       window.removeEventListener("qwenpaw:open-file-preview", openPreview);
-  }, [dispatchFilesDrawer]);
+  }, [backendChatId, dispatchFilesDrawer, pendingProjectDir]);
 
   const handleInternalFileLink = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1517,13 +1539,18 @@ export default function ChatPage() {
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
-      dispatchFilesDrawer({
-        type: "OPEN_PREVIEW",
-        target,
-        trigger: anchor,
+      openFilePreviewOrDownload(target, anchor, {
+        chatId: backendChatId,
+        projectDirOverride: pendingProjectDir,
+        openPreview: (nextTarget, trigger) =>
+          dispatchFilesDrawer({
+            type: "OPEN_PREVIEW",
+            target: nextTarget,
+            trigger,
+          }),
       });
     },
-    [dispatchFilesDrawer],
+    [backendChatId, dispatchFilesDrawer, pendingProjectDir],
   );
 
   const [isWideMode, setIsWideMode] = useState(getChatWideModePreference);
@@ -2148,21 +2175,43 @@ export default function ChatPage() {
     Map<string, ApprovalMessageData>
   >(new Map());
   const isMobile = useIsMobile();
+  const { profile: consoleProfile } = useConsoleProfile();
+  const isRestrictedCustomer = Boolean(
+    consoleProfile?.features?.restricted_customer,
+  );
+  const setSkillLabels = useSkillPickerStore((s) => s.setSkillLabels);
   const [chatSkills, setChatSkills] = useState<SkillSpec[]>([]);
   const consoleSkills = useMemo(
     () => chatSkills.filter(isSkillAvailableInConsole),
     [chatSkills],
   );
 
+  const applyChatSkills = useCallback(
+    (skills: SkillSpec[]) => {
+      const list = Array.isArray(skills) ? skills : [];
+      setChatSkills(list);
+      const labels: Record<string, string> = {};
+      for (const skill of list) {
+        const name = String(skill.name || "").trim();
+        if (!name) continue;
+        const display = String(skill.display_name || "").trim();
+        if (display) labels[name] = display;
+      }
+      setSkillLabels(labels);
+    },
+    [setSkillLabels],
+  );
+
   const reloadChatSkills = useCallback(() => {
     if (!usesQwenPawBackend) {
       setChatSkills([]);
+      setSkillLabels({});
       return;
     }
     skillApi
       .listSkills(selectedAgent)
       .then((skills) => {
-        setChatSkills(Array.isArray(skills) ? skills : []);
+        applyChatSkills(skills);
       })
       .catch((error) => {
         console.warn("[ChatSkills] failed to load slash skills", {
@@ -2170,12 +2219,14 @@ export default function ChatPage() {
           error,
         });
         setChatSkills([]);
+        setSkillLabels({});
       });
-  }, [selectedAgent, usesQwenPawBackend]);
+  }, [applyChatSkills, selectedAgent, setSkillLabels, usesQwenPawBackend]);
 
   useEffect(() => {
     if (!usesQwenPawBackend) {
       setChatSkills([]);
+      setSkillLabels({});
       return;
     }
     let cancelled = false;
@@ -2183,20 +2234,22 @@ export default function ChatPage() {
       .listSkills(selectedAgent)
       .then((skills) => {
         if (cancelled) return;
-        const nextSkills = Array.isArray(skills) ? skills : [];
-        setChatSkills(nextSkills);
+        applyChatSkills(skills);
       })
       .catch((error) => {
         console.warn("[ChatSkills] failed to load slash skills", {
           selectedAgent,
           error,
         });
-        if (!cancelled) setChatSkills([]);
+        if (!cancelled) {
+          setChatSkills([]);
+          setSkillLabels({});
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedAgent, usesQwenPawBackend]);
+  }, [applyChatSkills, selectedAgent, setSkillLabels, usesQwenPawBackend]);
 
   const isChatActiveRef = useRef(false);
   const isChatActivePage =
@@ -2581,6 +2634,7 @@ export default function ChatPage() {
 
   // Use custom hooks for better separation of concerns
   const isComposingRef = useIMEComposition(isChatActive);
+  const uploadMaxFiles = useUploadLimitStore((s) => s.uploadMaxFiles);
   const { multimodalCaps, fetchMultimodalCaps } = useMultimodalCapabilities(
     refreshKey,
     location.pathname,
@@ -3021,13 +3075,18 @@ export default function ChatPage() {
           t("files.title"),
         artifactUrl: fileInfo.url,
       };
-      dispatchFilesDrawer({
-        type: "OPEN_PREVIEW",
-        target,
-        trigger: null,
+      openFilePreviewOrDownload(target, null, {
+        chatId: backendChatId,
+        projectDirOverride: pendingProjectDir,
+        openPreview: (nextTarget, trigger) =>
+          dispatchFilesDrawer({
+            type: "OPEN_PREVIEW",
+            target: nextTarget,
+            trigger,
+          }),
       });
     },
-    [dispatchFilesDrawer, t],
+    [backendChatId, dispatchFilesDrawer, pendingProjectDir, t],
   );
 
   const openInlineFileReference = useCallback(
@@ -3055,13 +3114,32 @@ export default function ChatPage() {
         line: reference.startLine,
         endLine: reference.endLine,
       };
-      dispatchFilesDrawer({
-        type: reference.kind === "editor" ? "OPEN_WORKSPACE" : "OPEN_PREVIEW",
-        target,
-        trigger,
+      if (reference.kind === "editor") {
+        dispatchFilesDrawer({
+          type: "OPEN_WORKSPACE",
+          target,
+          trigger,
+        });
+        return;
+      }
+      openFilePreviewOrDownload(target, trigger, {
+        chatId: backendChatId,
+        projectDirOverride: pendingProjectDir,
+        openPreview: (nextTarget, nextTrigger) =>
+          dispatchFilesDrawer({
+            type: "OPEN_PREVIEW",
+            target: nextTarget,
+            trigger: nextTrigger,
+          }),
       });
     },
-    [chatId, dispatchFilesDrawer, selectedAgent],
+    [
+      backendChatId,
+      chatId,
+      dispatchFilesDrawer,
+      pendingProjectDir,
+      selectedAgent,
+    ],
   );
 
   // Shortcut key for voice recording (Ctrl+Shift+M or Cmd+Shift+M on Mac)
@@ -3822,8 +3900,20 @@ export default function ChatPage() {
             message.warning(t("chat.attachments.imageOnlyWarning"));
           }
         }
+        const { uploadMaxSizeMb: uploadLimit, uploadMaxFiles } =
+          useUploadLimitStore.getState();
+        if (pendingFileListRef.current.length >= uploadMaxFiles) {
+          message.error(
+            t("chat.attachments.fileCountExceeded", {
+              limit: uploadMaxFiles,
+            }),
+          );
+          onError?.(
+            new Error(`Too many attachments (max ${uploadMaxFiles})`),
+          );
+          return;
+        }
         const sizeMb = file.size / 1024 / 1024;
-        const uploadLimit = useUploadLimitStore.getState().uploadMaxSizeMb;
         if (uploadLimit !== null && sizeMb > uploadLimit) {
           message.error(
             t("chat.attachments.fileSizeExceeded", {
@@ -3916,18 +4006,21 @@ export default function ChatPage() {
       try {
         const items = Array.from(
           measuredBottom.querySelectorAll<HTMLElement>(COMPOSER_ITEM_SELECTOR),
-        ).map((element, index) => {
-          const id = element.dataset
-            .composerResponsiveItem as ComposerControlId;
-          const width = element.getBoundingClientRect().width;
-          return {
-            element,
-            id,
-            index,
-            left: element.getBoundingClientRect().left,
-            width,
-          };
-        });
+        )
+          // Tray-parked controls do not compete for toolbar width.
+          .filter((element) => element.dataset.composerTray !== "true")
+          .map((element, index) => {
+            const id = element.dataset
+              .composerResponsiveItem as ComposerControlId;
+            const width = element.getBoundingClientRect().width;
+            return {
+              element,
+              id,
+              index,
+              left: element.getBoundingClientRect().left,
+              width,
+            };
+          });
 
         const measuredPrefix = measuredBottom.querySelector<HTMLElement>(
           '[class$="-sender-prefix"]',
@@ -3970,23 +4063,16 @@ export default function ChatPage() {
           reservedWidth -= item.width - minimum;
         }
 
-        // Keep the threshold independent of whether the tool tray is open.
-        const availableWidth = bottom.clientWidth;
-        const overflow = String(availableWidth < Math.ceil(reservedWidth));
-        if (bottom.dataset.composerOverflow !== overflow) {
+        // Plus-tray layout keeps primary controls outside; never collapse the
+        // whole bar into a single + button.
+        bottom.dataset.composerPlusTray = "true";
+        if (bottom.dataset.composerOverflow !== "false") {
           const focused = document.activeElement;
           const toggle = bottom.querySelector<HTMLButtonElement>(
             `.${styles.composerToolsToggle}`,
           );
-          bottom.dataset.composerOverflow = overflow;
-          if (
-            overflow === "true" &&
-            focused instanceof HTMLElement &&
-            (prefix.contains(focused) ||
-              focused.closest(`.${styles.senderActionAffix}`))
-          ) {
-            toggle?.focus();
-          } else if (overflow === "false" && focused === toggle) {
+          bottom.dataset.composerOverflow = "false";
+          if (focused === toggle) {
             prefix
               .querySelector<HTMLButtonElement>("button:not(:disabled)")
               ?.focus();
@@ -4128,29 +4214,32 @@ export default function ChatPage() {
     const specializedNames = new Set(
       listPickerSkills(consoleSkills).map((s) => s.name),
     );
-    const skillSuggestions: CommandSuggestion[] = [...consoleSkills]
-      .filter(
-        (skill) =>
-          !reservedCommands.has(skill.name) &&
-          !loopCommandNames.has(skill.name),
-      )
-      .sort((a, b) => {
-        const aSpec = specializedNames.has(a.name) ? 0 : 1;
-        const bSpec = specializedNames.has(b.name) ? 0 : 1;
-        if (aSpec !== bSpec) return aSpec - bSpec;
-        return a.name.localeCompare(b.name);
-      })
-      .map((skill) => {
-        const specialized = isSpecializedPickerSkill(skill);
-        const desc = (skill.description || "").trim();
-        return {
-          command: `/${skill.name}`,
-          value: skill.name,
-          description: specialized
-            ? desc.slice(0, 80) || "专项能力 · 输入 / 或 @ 召唤"
-            : desc.slice(0, 60),
-        };
-      });
+    // Customer profiles: hide `/skill` slash menu (picker still works).
+    const skillSuggestions: CommandSuggestion[] = isRestrictedCustomer
+      ? []
+      : [...consoleSkills]
+          .filter(
+            (skill) =>
+              !reservedCommands.has(skill.name) &&
+              !loopCommandNames.has(skill.name),
+          )
+          .sort((a, b) => {
+            const aSpec = specializedNames.has(a.name) ? 0 : 1;
+            const bSpec = specializedNames.has(b.name) ? 0 : 1;
+            if (aSpec !== bSpec) return aSpec - bSpec;
+            return a.name.localeCompare(b.name);
+          })
+          .map((skill) => {
+            const specialized = isSpecializedPickerSkill(skill);
+            const desc = (skill.description || "").trim();
+            return {
+              command: `/${skill.name}`,
+              value: skill.name,
+              description: specialized
+                ? desc.slice(0, 80) || "专项能力 · 输入 / 或 @ 召唤"
+                : desc.slice(0, 60),
+            };
+          });
     const handleBeforeSubmit = async (
       data: IAgentScopeRuntimeWebUIInputData,
     ): Promise<boolean | IAgentScopeRuntimeWebUISenderBeforeSubmitResult> => {
@@ -4661,6 +4750,8 @@ export default function ChatPage() {
         ) : undefined,
         prefix: (
           <>
+            {/* WorkBuddy / 豆包: + is always the leftmost prefix control. */}
+            <ComposerToolsMenu className={styles.composerToolsToggle} />
             {whisperEnabled ? (
               <WhisperSpeechButton
                 ref={whisperSpeechRef}
@@ -4704,12 +4795,12 @@ export default function ChatPage() {
         ),
         actionAffix: (
           <>
-            <ComposerToolsMenu className={styles.composerToolsToggle} />
             <span className={styles.senderActionAffix} data-composer-actions>
               {(usesQwenPawBackend || backendCapabilities?.context_usage) && (
                 <span
-                  className={styles.senderContextAffix}
+                  className={styles.composerTrayItem}
                   data-composer-context
+                  data-composer-tray="true"
                 >
                   <ContextUsageIndicator
                     onCompact={handleCompactCommand}
@@ -4749,6 +4840,9 @@ export default function ChatPage() {
                   <ApprovalLevelToggle
                     sessionId={queueKey}
                     runningConfigApprovalLevel={runningConfigApprovalLevel}
+                    preferredDefaultLevel={
+                      isRestrictedCustomer ? "OFF" : undefined
+                    }
                     decisionModelConfigured={decisionModelConfigured}
                     compact={false}
                     className={styles.senderApprovalControl}
@@ -4777,9 +4871,10 @@ export default function ChatPage() {
           ? {
               attachments: {
                 multiple: true,
+                maxCount: uploadMaxFiles,
                 trigger: function (props: { disabled?: boolean }) {
-                  const uploadLimit =
-                    useUploadLimitStore.getState().uploadMaxSizeMb;
+                  const { uploadMaxSizeMb: uploadLimit, uploadMaxFiles } =
+                    useUploadLimitStore.getState();
                   // Documents always upload to workspace; tooltip only notes
                   // vision limits when the model lacks video multimodal.
                   const tooltipKey = multimodalCaps.supportsMultimodal
@@ -4788,15 +4883,21 @@ export default function ChatPage() {
                       ? "chat.attachments.tooltipImageOnly"
                       : "chat.attachments.tooltip"
                     : "chat.attachments.tooltipNoMultimodal";
-                  const tooltipTitle =
-                    uploadLimit !== null
-                      ? `${t(tooltipKey)}, ${t(
-                          "chat.attachments.fileSizeLimit",
-                          {
-                            limit: uploadLimit,
-                          },
-                        )}`
-                      : t(tooltipKey);
+                  const limitParts = [
+                    t("chat.attachments.fileCountLimit", {
+                      limit: uploadMaxFiles,
+                    }),
+                  ];
+                  if (uploadLimit !== null) {
+                    limitParts.push(
+                      t("chat.attachments.fileSizeLimit", {
+                        limit: uploadLimit,
+                      }),
+                    );
+                  }
+                  const tooltipTitle = `${t(tooltipKey)}, ${limitParts.join(
+                    "；",
+                  )}`;
                   return (
                     <Tooltip title={tooltipTitle}>
                       <IconButton
@@ -5151,6 +5252,7 @@ export default function ChatPage() {
     extLists,
     scheduleHistoryClear,
     consoleSkills,
+    isRestrictedCustomer,
     loopAvailableModes,
     advisorConversation,
     backendChatId,

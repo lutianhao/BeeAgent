@@ -107,28 +107,40 @@ def _pool_entry(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def _workspace_entry(meta: dict[str, Any], pool_meta: dict[str, Any]) -> dict[str, Any]:
-    return {
+    display_name = str(meta.get("display_name") or "").strip()
+    metadata = {
+        "name": pool_meta["name"],
+        "description": pool_meta["description"],
+        "version_text": pool_meta["version_text"],
+        "emoji": pool_meta["emoji"],
+        "commit_text": "",
+        "source": "customized",
+        "protected": False,
+        "requirements": pool_meta["requirements"],
+        "updated_at": pool_meta["updated_at"],
+    }
+    if display_name:
+        metadata["display_name"] = display_name
+        metadata["beeagent"] = {
+            "official": True,
+            "provider": "BeeAgent",
+            "display_name": display_name,
+        }
+    entry: dict[str, Any] = {
         "enabled": True,
         "channels": ["all"],
         "preload": False,
         "source": "customized",
-        "metadata": {
-            "name": pool_meta["name"],
-            "description": pool_meta["description"],
-            "version_text": pool_meta["version_text"],
-            "emoji": pool_meta["emoji"],
-            "commit_text": "",
-            "source": "customized",
-            "protected": False,
-            "requirements": pool_meta["requirements"],
-            "updated_at": pool_meta["updated_at"],
-        },
+        "metadata": metadata,
         "requirements": pool_meta["requirements"],
         "updated_at": pool_meta["updated_at"],
         "config": {},
         "installation_origin": pool_meta.get("installation_origin"),
         "installed_from": pool_meta.get("installed_from"),
     }
+    if display_name:
+        entry["display_name"] = display_name
+    return entry
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:

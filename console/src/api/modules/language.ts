@@ -10,7 +10,10 @@ export const settingsApi = {
     }),
 
   getUploadLimit: () =>
-    request<{ upload_max_size_mb: number | null }>("/settings/upload-limit"),
+    request<{
+      upload_max_size_mb: number | null;
+      upload_max_files?: number;
+    }>("/settings/upload-limit"),
 };
 
 /** @deprecated Use settingsApi instead */

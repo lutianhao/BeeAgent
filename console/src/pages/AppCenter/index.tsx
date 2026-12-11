@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { MarketplaceHeader } from "@/pages/Market/components/MarketplaceHeader";
 import { useAppMessage } from "@/hooks/useAppMessage";
+import { useConsoleProfile } from "@/hooks/useConsoleProfile";
 import { pawappApi } from "../../api/modules/pawapp";
 import type { InstallPluginResult } from "../../api/modules/plugin";
 import { useRoutes } from "../../plugins/registry/hooks";
@@ -78,6 +79,8 @@ export default function AppCenterPage() {
   const { t, i18n } = useTranslation();
   const { appId } = useParams();
   const { message } = useAppMessage();
+  const { profile } = useConsoleProfile();
+  const hideCommunity = Boolean(profile?.features?.restricted_customer);
   const routes = useRoutes();
   const [searchParams, setSearchParams] = useSearchParams();
   const [apps, setApps] = useState<AppCardData[]>([]);
@@ -91,9 +94,16 @@ export default function AppCenterPage() {
   // Unknown `view` values safely fall back to the installed-apps view.
   const viewParam = searchParams.get("view");
   const view: AppCenterView =
-    viewParam === "official" || viewParam === "market"
-      ? viewParam
+    viewParam === "official" || (viewParam === "market" && !hideCommunity)
+      ? (viewParam as AppCenterView)
       : "installed";
+
+  useEffect(() => {
+    if (!hideCommunity || viewParam !== "market") return;
+    const params = new URLSearchParams(searchParams);
+    params.delete("view");
+    setSearchParams(params, { replace: true });
+  }, [hideCommunity, searchParams, setSearchParams, viewParam]);
 
   const switchView = (next: AppCenterView) => {
     const params = new URLSearchParams(searchParams);
@@ -577,15 +587,19 @@ export default function AppCenterPage() {
                   </span>
                 ),
               },
-              {
-                key: "market",
-                label: (
-                  <span className={styles.tabLabel}>
-                    <Store size={15} />
-                    {t("appCenter.appMarket", "应用市场")}
-                  </span>
-                ),
-              },
+              ...(!hideCommunity
+                ? [
+                    {
+                      key: "market",
+                      label: (
+                        <span className={styles.tabLabel}>
+                          <Store size={15} />
+                          {t("appCenter.appMarket", "应用市场")}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
 

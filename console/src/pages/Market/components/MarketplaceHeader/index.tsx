@@ -3,6 +3,7 @@ import { Tabs, type TabsProps } from "@agentscope-ai/design";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
+import { useConsoleProfile } from "@/hooks/useConsoleProfile";
 import styles from "./index.module.less";
 
 export type MarketplaceSection = "apps" | "plugins" | "skills" | "community";
@@ -29,11 +30,20 @@ export function MarketplaceHeader({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
+  const { profile } = useConsoleProfile();
+  const hideCommunity = Boolean(profile?.features?.restricted_customer);
   const items: TabsProps["items"] = [
     { key: "apps", label: t("nav.apps", "Apps") },
     { key: "plugins", label: t("nav.plugins", "Plugins") },
     { key: "skills", label: t("nav.skills", "Skills") },
-    { key: "community", label: t("communityCompose.nav", "Community") },
+    ...(hideCommunity
+      ? []
+      : [
+          {
+            key: "community",
+            label: t("communityCompose.nav", "Community"),
+          },
+        ]),
   ];
 
   const handleChange = (section: string) => {

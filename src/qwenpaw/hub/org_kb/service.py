@@ -64,7 +64,13 @@ class OrgKbService:
         return connect_hub_database(self.database_path)
 
     def ensure_default_libraries(self, *, created_by: str = "system") -> None:
-        """Seed the four reputation KB types if missing."""
+        """Seed platform-shared reputation KB templates if missing.
+
+        System seeds use ``visibility=platform`` and empty ``org_id`` so every
+        entitled member can read them. Org-specific libraries should be created
+        with ``visibility=org`` + business ``org_id``; personal libraries use
+        ``visibility=personal``.
+        """
         defaults = (
             ("koujing", "口径库", "已审对外口径与禁言点"),
             ("case", "案例库", "历史舆情案例与处置复盘"),
@@ -72,6 +78,15 @@ class OrgKbService:
             ("customer", "客户资料库", "按客户隔离的负面清单与台账"),
         )
         with self._connect() as connection:
+            # Normalize legacy system seeds: empty org_id + org → platform.
+            connection.execute(
+                "UPDATE hub_org_kbs SET visibility = 'platform' "
+                "WHERE deleted_at IS NULL "
+                "AND COALESCE(org_id, '') = '' "
+                "AND visibility = 'org' "
+                "AND created_by IN ('system', ?)",
+                (created_by,),
+            )
             for slug, name, description in defaults:
                 if store.get_kb_by_slug(connection, slug) is None:
                     store.create_kb(
@@ -81,13 +96,25 @@ class OrgKbService:
                         name=name,
                         kb_type=slug if slug in _KB_TYPES else "other",
                         description=description,
-                        visibility="org",
+                        visibility="platform",
                         created_by=created_by,
+                        org_id="",
                     )
 
-    def list_libraries(self) -> list[dict[str, Any]]:
+    def list_libraries(
+        self,
+        *,
+        viewer_org_ids: list[str] | None = None,
+        viewer_user_id: str | None = None,
+        include_all_org_scopes: bool = False,
+    ) -> list[dict[str, Any]]:
         with self._connect() as connection:
-            items = store.list_kbs(connection)
+            items = store.list_kbs(
+                connection,
+                viewer_org_ids=viewer_org_ids,
+                viewer_user_id=viewer_user_id,
+                include_all_org_scopes=include_all_org_scopes,
+            )
             for item in items:
                 docs = store.list_docs(connection, item["kb_id"])
                 item["doc_count"] = len(docs)
@@ -105,17 +132,25 @@ class OrgKbService:
         description: str = "",
         visibility: str = "org",
         created_by: str,
+        org_id: str = "",
     ) -> dict[str, Any]:
         slug = slug.strip().lower()
         name = (name or slug).strip()
         kb_type = (kb_type or "other").strip().lower()
         visibility = (visibility or "org").strip().lower()
+        if visibility == "public":
+            visibility = "platform"
         if not _SLUG_RE.match(slug):
             raise ValueError("库标识须为小写字母开头，仅含 a-z/0-9/-，长度 2–63")
         if kb_type not in _KB_TYPES:
             raise ValueError(f"kb_type 无效，可选：{', '.join(sorted(_KB_TYPES))}")
-        if visibility not in {"org", "public"}:
-            raise ValueError("visibility 只能是 org 或 public")
+        if visibility not in {"personal", "org", "platform"}:
+            raise ValueError("visibility 只能是 personal、org 或 platform")
+        scoped_org = ""
+        if visibility == "org":
+            scoped_org = (org_id or "").strip()
+        elif visibility == "personal":
+            scoped_org = ""
         with self._connect() as connection:
             if store.get_kb_by_slug(connection, slug) is not None:
                 raise ValueError(f"知识库已存在：{slug}")
@@ -128,6 +163,7 @@ class OrgKbService:
                 description=(description or "").strip(),
                 visibility=visibility,
                 created_by=created_by,
+                org_id=scoped_org,
             )
 
     def delete_library(self, kb_id: str) -> None:

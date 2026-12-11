@@ -322,13 +322,15 @@ describe("getPreviewType (#5863)", () => {
     expect(getPreviewType(path)).toBe(expected);
   });
 
-  it("detects pdf / markdown / html / csv types", () => {
+  it("detects pdf / markdown / html / csv / docx types", () => {
     expect(getPreviewType("doc.pdf")).toBe("pdf");
     expect(getPreviewType("README.md")).toBe("markdown");
     expect(getPreviewType("notes.mdx")).toBe("markdown");
     expect(getPreviewType("page.html")).toBe("html");
     expect(getPreviewType("page.htm")).toBe("html");
     expect(getPreviewType("data.csv")).toBe("csv");
+    expect(getPreviewType("report.docx")).toBe("docx");
+    expect(getPreviewType("Report.DOCX")).toBe("docx");
   });
 
   it("returns none for unknown or extensionless paths", () => {
@@ -348,6 +350,8 @@ describe("isPreviewable (#5863)", () => {
   it("returns true for previewable types and false for others", () => {
     expect(isPreviewable("photo.png")).toBe(true);
     expect(isPreviewable("README.md")).toBe(true);
+    // docx is intentionally non-previewable for side-panel open; click downloads
+    expect(isPreviewable("report.docx")).toBe(false);
     expect(isPreviewable("script.py")).toBe(false);
   });
 });
@@ -380,6 +384,17 @@ vi.mock("@/api/modules/workspace", () => ({
   },
 }));
 
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string) => key,
+    i18n: { language: "en" },
+  }),
+}));
+
+vi.mock("./docxTextExtract", () => ({
+  extractDocxPlainText: vi.fn(async () => "Extracted docx body"),
+}));
+
 describe("FilePreview image rendering (A#82584296)", () => {
   const mockBlobUrl = "blob:http://localhost/fake-blob-id";
   let fetchSpy: ReturnType<typeof vi.fn>;
@@ -389,6 +404,7 @@ describe("FilePreview image rendering (A#82584296)", () => {
       ok: true,
       blob: () =>
         Promise.resolve(new Blob(["fake-image-data"], { type: "image/png" })),
+      arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
     });
     global.fetch = fetchSpy as unknown as typeof fetch;
     vi.spyOn(URL, "createObjectURL").mockReturnValue(mockBlobUrl);
@@ -432,6 +448,36 @@ describe("FilePreview image rendering (A#82584296)", () => {
     await waitFor(() => {
       expect(screen.queryByRole("img")).not.toBeInTheDocument();
     });
+  });
+
+  it("renders extracted text for docx files", async () => {
+    const { extractDocxPlainText } = await import("./docxTextExtract");
+
+    await act(async () => {
+      render(
+        <FilePreview
+          filePath="deliverable.docx"
+          content=""
+          binaryUrl="/api/files/preview/deliverable.docx"
+        />,
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Extracted docx body")).toBeInTheDocument();
+      expect(
+        screen.getByText("files.docxTextPreviewHint"),
+      ).toBeInTheDocument();
+    });
+    expect(extractDocxPlainText).toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/files/preview/deliverable.docx",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer test-token",
+        }),
+      }),
+    );
   });
 });
 

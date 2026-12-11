@@ -105,6 +105,8 @@ from .model_service.runtime_policy import require_model_route
 from .rbac import RbacService, rbac_router
 from .org_kb import OrgKbService, org_kb_router
 from .org_skills import OrgSkillsService, org_skills_router
+from .organizations import organizations_router
+from .skill_grants import SkillGrantsService, skill_grants_router
 from . import websocket_proxy
 
 # HTTP semantics for each structured invitation rejection reason. The
@@ -190,6 +192,9 @@ def create_hub_app(  # pylint: disable=too-many-statements
     model_catalog = ModelCatalog(governance, credential_vault)
     model_budgets = TokenBudgetService(governance)
     rbac_service = RbacService(runtime_service.registry.database_path)
+    skill_grants_service = SkillGrantsService(
+        runtime_service.registry.database_path,
+    )
     org_skills_service = OrgSkillsService(
         runtime_service.registry.database_path,
     )
@@ -438,17 +443,32 @@ def create_hub_app(  # pylint: disable=too-many-statements
         outcome: str = "success",
         remote_address: str | None = None,
     ) -> None:
-        await run_in_threadpool(
-            operations.record,
-            actor_user_id=user.user_id,
-            actor_username=user.username,
-            action=action,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            detail=detail,
-            outcome=outcome,
-            remote_address=remote_address,
-        )
+        """Persist one Hub management audit event on a best-effort basis.
+
+        Business mutations (e.g. disable user) must not become HTTP 500 just
+        because the audit table/indexes are unhealthy. Match record_auth_event:
+        log store failures instead of propagating them.
+        """
+        try:
+            await run_in_threadpool(
+                operations.record,
+                actor_user_id=user.user_id,
+                actor_username=user.username,
+                action=action,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                detail=detail,
+                outcome=outcome,
+                remote_address=remote_address,
+            )
+        except Exception:  # pylint: disable=broad-except
+            logging.getLogger(__name__).warning(
+                "Hub audit event %s on %s/%s was not persisted",
+                action,
+                resource_type,
+                resource_id,
+                exc_info=True,
+            )
 
     async def record_auth_event(
         action: str,
@@ -610,12 +630,38 @@ def create_hub_app(  # pylint: disable=too-many-statements
             require_admin,
         ),
     )
+
+    def _require_rbac_manage_for_grants(user: HubUser) -> HubUser:
+        ent = rbac_service.entitlements(
+            user.user_id,
+            is_hub_admin=user.is_admin,
+        )
+        perms = set(ent.get("permissions") or [])
+        if user.is_admin or "rbac:manage" in perms or "*" in perms:
+            return user
+        raise HTTPException(status_code=403, detail="缺少 rbac:manage 权限")
+
+    app.include_router(
+        skill_grants_router(
+            skill_grants_service,
+            require_admin,
+            require_rbac_manage=_require_rbac_manage_for_grants,
+        ),
+    )
     app.include_router(
         org_skills_router(
             org_skills_service,
             require_user,
             rbac=rbac_service,
             operations=operations,
+        ),
+    )
+    app.include_router(
+        organizations_router(
+            database_path=runtime_service.registry.database_path,
+            require_user=require_user,
+            require_admin=require_admin,
+            rbac=rbac_service,
         ),
     )
     app.include_router(
@@ -918,14 +964,56 @@ def create_hub_app(  # pylint: disable=too-many-statements
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        assigned_rbac: list[str] | None = None
+        if body.rbac_role_ids is not None:
+            role_ids = [
+                rid.strip()
+                for rid in body.rbac_role_ids
+                if isinstance(rid, str) and rid.strip()
+            ]
+            # Per-user ACL shells (custom.<user_id>) are not assignable templates.
+            role_ids = [rid for rid in role_ids if not rid.startswith("custom.")]
+
+            def _assign_rbac() -> list[str]:
+                with rbac_service._connect() as connection:
+                    from .rbac import store as rbac_store
+
+                    rbac_store.ensure_rbac_schema(connection)
+                    if not role_ids:
+                        # Explicit empty list: leave unbound; entitlements
+                        # will still seed bee.member on first resolve.
+                        connection.commit()
+                        return []
+                    assigned = rbac_store.set_user_roles(
+                        connection,
+                        user.user_id,
+                        role_ids,
+                        assigned_by=admin.user_id,
+                    )
+                    connection.commit()
+                    return assigned
+
+            try:
+                assigned_rbac = await run_in_threadpool(_assign_rbac)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         await record_audit(
             admin,
             "user.create",
             "user",
             user.user_id,
-            {"role": user.role, "username": user.username},
+            {
+                "role": user.role,
+                "username": user.username,
+                "rbac_role_ids": assigned_rbac,
+            },
         )
-        return user.to_dict()
+        payload = user.to_dict()
+        if assigned_rbac is not None:
+            payload["rbac_role_ids"] = assigned_rbac
+        return payload
 
     @app.patch("/api/hub/admin/users/{user_id}")
     async def patch_user(

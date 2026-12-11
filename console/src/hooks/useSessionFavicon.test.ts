@@ -1,6 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useSessionFavicon } from "./useSessionFavicon";
+import { BEE_FAVICON_PNG_DATA_URI } from "./beeFaviconData";
 
 describe("useSessionFavicon", () => {
   let icon: HTMLLinkElement;
@@ -8,30 +9,34 @@ describe("useSessionFavicon", () => {
   beforeEach(() => {
     icon = document.createElement("link");
     icon.rel = "icon";
-    icon.href = "/console/online.svg";
-    icon.type = "image/svg+xml";
+    icon.href = "/favicon.ico";
+    icon.type = "image/x-icon";
     document.head.appendChild(icon);
   });
 
   afterEach(() => icon.remove());
 
-  function svg() {
-    return decodeURIComponent(icon.getAttribute("href")!.split(",")[1]);
+  function href() {
+    return icon.getAttribute("href")!;
   }
 
-  it("shows a green dot for an unread completion and restores the icon once read", () => {
+  it("shows brand favicon plus a green dot for unread, then restores", () => {
     const { rerender } = renderHook(useSessionFavicon, { initialProps: true });
-    expect(svg()).toContain("<path");
-    expect(svg()).toContain('fill="#52c41a"');
+    const unreadHref = href();
+    expect(unreadHref.startsWith("data:image/svg+xml,")).toBe(true);
+    const svg = decodeURIComponent(unreadHref.split(",")[1]);
+    expect(svg).toContain(BEE_FAVICON_PNG_DATA_URI);
+    expect(svg).toContain('fill="#52c41a"');
+    expect(svg).not.toContain("online.svg");
     rerender(false);
-    expect(icon.getAttribute("href")).toBe("/console/online.svg");
+    expect(href()).toBe("/favicon.ico");
   });
 
-  it("restores the original favicon and type on navigation or unmount", () => {
+  it("restores the original favicon and type on unmount", () => {
     icon.type = "image/png";
     const { unmount } = renderHook(() => useSessionFavicon(true));
     unmount();
-    expect(icon.getAttribute("href")).toBe("/console/online.svg");
+    expect(href()).toBe("/favicon.ico");
     expect(icon.type).toBe("image/png");
   });
 
@@ -45,6 +50,6 @@ describe("useSessionFavicon", () => {
 
   it("keeps idle and read sessions on the original icon", () => {
     renderHook(() => useSessionFavicon(false));
-    expect(icon.getAttribute("href")).toBe("/console/online.svg");
+    expect(href()).toBe("/favicon.ico");
   });
 });

@@ -129,7 +129,29 @@ DEFAULT_SKILL_KB_BINDINGS: tuple[tuple[str, tuple[str, ...]], ...] = (
 def ensure_org_kb_schema(connection: sqlite3.Connection) -> None:
     connection.executescript(_SCHEMA_SQL)
     _ensure_doc_extra_columns(connection)
+    _ensure_kb_org_columns(connection)
     seed_default_skill_kb_bindings(connection)
+
+
+def _ensure_kb_org_columns(connection: sqlite3.Connection) -> None:
+    """Add business org_id + migrate legacy public → platform."""
+    cols = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(hub_org_kbs)").fetchall()
+    }
+    if "org_id" not in cols:
+        connection.execute(
+            "ALTER TABLE hub_org_kbs "
+            "ADD COLUMN org_id TEXT NOT NULL DEFAULT ''",
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_hub_org_kbs_org "
+            "ON hub_org_kbs(org_id, deleted_at)",
+        )
+    connection.execute(
+        "UPDATE hub_org_kbs SET visibility = 'platform' "
+        "WHERE visibility = 'public'",
+    )
 
 
 def _ensure_doc_extra_columns(connection: sqlite3.Connection) -> None:
@@ -183,12 +205,66 @@ def seed_default_skill_kb_bindings(connection: sqlite3.Connection) -> int:
     return inserted
 
 
-def list_kbs(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+_KB_COLS = (
+    "kb_id, slug, name, kb_type, description, visibility, "
+    "created_by, created_at, updated_at, "
+    "COALESCE(org_id, '') AS org_id"
+)
+
+
+def list_kbs(
+    connection: sqlite3.Connection,
+    *,
+    viewer_org_ids: list[str] | None = None,
+    viewer_user_id: str | None = None,
+    include_all_org_scopes: bool = False,
+) -> list[dict[str, Any]]:
+    """List KBs visible to the caller.
+
+    Visibility model:
+    - ``personal``: only ``created_by`` (or Hub admin via include_all)
+    - ``org``: hub-shared (empty org_id) or matching ``viewer_org_ids``
+    - ``platform`` / legacy ``public``: all authenticated members
+    """
+    if include_all_org_scopes:
+        rows = connection.execute(
+            f"SELECT {_KB_COLS} FROM hub_org_kbs WHERE deleted_at IS NULL "
+            "ORDER BY updated_at DESC",
+        ).fetchall()
+        return [_kb_row(row) for row in rows]
+
+    org_ids = [
+        oid.strip()
+        for oid in (viewer_org_ids or [])
+        if isinstance(oid, str) and oid.strip()
+    ]
+    params: list[Any] = []
+    scopes: list[str] = [
+        "visibility IN ('platform', 'public')",
+    ]
+    # Org-shared: empty org_id (hub seed) or caller's orgs.
+    if org_ids:
+        placeholders = ", ".join("?" for _ in org_ids)
+        scopes.append(
+            "(visibility = 'org' AND ("
+            "COALESCE(org_id, '') = '' OR "
+            f"COALESCE(org_id, '') IN ({placeholders})"
+            "))",
+        )
+        params.extend(org_ids)
+    else:
+        scopes.append(
+            "(visibility = 'org' AND COALESCE(org_id, '') = '')",
+        )
+    uid = (viewer_user_id or "").strip()
+    if uid:
+        scopes.append("(visibility = 'personal' AND created_by = ?)")
+        params.append(uid)
+    where = "deleted_at IS NULL AND (" + " OR ".join(scopes) + ")"
     rows = connection.execute(
-        "SELECT kb_id, slug, name, kb_type, description, visibility, "
-        "created_by, created_at, updated_at "
-        "FROM hub_org_kbs WHERE deleted_at IS NULL "
+        f"SELECT {_KB_COLS} FROM hub_org_kbs WHERE {where} "
         "ORDER BY updated_at DESC",
+        params,
     ).fetchall()
     return [_kb_row(row) for row in rows]
 
@@ -198,9 +274,8 @@ def get_kb(
     kb_id: str,
 ) -> dict[str, Any] | None:
     row = connection.execute(
-        "SELECT kb_id, slug, name, kb_type, description, visibility, "
-        "created_by, created_at, updated_at "
-        "FROM hub_org_kbs WHERE kb_id = ? AND deleted_at IS NULL",
+        f"SELECT {_KB_COLS} FROM hub_org_kbs "
+        "WHERE kb_id = ? AND deleted_at IS NULL",
         (kb_id,),
     ).fetchone()
     return _kb_row(row) if row else None
@@ -211,9 +286,8 @@ def get_kb_by_slug(
     slug: str,
 ) -> dict[str, Any] | None:
     row = connection.execute(
-        "SELECT kb_id, slug, name, kb_type, description, visibility, "
-        "created_by, created_at, updated_at "
-        "FROM hub_org_kbs WHERE slug = ? AND deleted_at IS NULL",
+        f"SELECT {_KB_COLS} FROM hub_org_kbs "
+        "WHERE slug = ? AND deleted_at IS NULL",
         (slug,),
     ).fetchone()
     return _kb_row(row) if row else None
@@ -229,23 +303,28 @@ def create_kb(
     description: str,
     visibility: str,
     created_by: str,
+    org_id: str = "",
 ) -> dict[str, Any]:
     now = utc_now()
+    vis = (visibility or "org").strip().lower()
+    if vis == "public":
+        vis = "platform"
     connection.execute(
         "INSERT INTO hub_org_kbs("
         "kb_id, slug, name, kb_type, description, visibility, "
-        "created_by, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "created_by, created_at, updated_at, org_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             kb_id,
             slug,
             name,
             kb_type,
             description,
-            visibility,
+            vis,
             created_by,
             now,
             now,
+            (org_id or "").strip(),
         ),
     )
     return get_kb(connection, kb_id) or {}
@@ -649,16 +728,21 @@ def _fts_query(text: str) -> str:
 
 
 def _kb_row(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    visibility = str(row["visibility"] or "org")
+    if visibility == "public":
+        visibility = "platform"
     return {
         "kb_id": str(row["kb_id"]),
         "slug": str(row["slug"]),
         "name": str(row["name"]),
         "kb_type": str(row["kb_type"]),
         "description": str(row["description"] or ""),
-        "visibility": str(row["visibility"] or "org"),
+        "visibility": visibility,
         "created_by": str(row["created_by"] or ""),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
+        "org_id": str(row["org_id"] or "") if "org_id" in keys else "",
     }
 
 

@@ -7,6 +7,7 @@ export const OFFICIAL_SKILLS = [
   "koujing-xiezhuan",
   "wangping-huashu",
   "yuqing-yanpan",
+  "shijian-fenxi",
   "yuan-xiezhuan",
   "shiqian-pinggu",
   "paicha-fangan",
@@ -14,6 +15,7 @@ export const OFFICIAL_SKILLS = [
   "yanlian-jiaoben",
   "shensu-chegao",
   "shuju-chuli",
+  "quanshang-xinxi-fenlei",
   "yuqing-baogao",
 ] as const;
 
@@ -47,16 +49,21 @@ export function listPickerSkills(skills: SkillSpec[]): SkillSpec[] {
 
 interface SkillPickerState {
   selectedSkill: string | null;
+  /** slug → display label for chips / history (i18n or skill.display_name). */
+  skillLabels: Record<string, string>;
   setSelectedSkill: (skill: string | null) => void;
+  setSkillLabels: (labels: Record<string, string>) => void;
 }
 
 export const useSkillPickerStore = create<SkillPickerState>((set) => ({
   selectedSkill: null,
+  skillLabels: {},
   setSelectedSkill: (skill) =>
     set({
       selectedSkill:
         skill && SKILL_NAME_RE.test(skill) ? skill.toLowerCase() : null,
     }),
+  setSkillLabels: (labels) => set({ skillLabels: { ...labels } }),
 }));
 
 export function getSelectedSkill(): string | null {

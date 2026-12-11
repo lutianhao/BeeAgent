@@ -320,8 +320,8 @@ export function MarketPanel({
           const label =
             orgVisibility === "personal"
               ? "仅自己"
-              : orgVisibility === "public"
-                ? "公开"
+              : (orgVisibility === "platform" || orgVisibility === "public")
+                ? "全平台"
                 : "组织内部";
           return String(item.stats?.visibility || "") === label;
         });
@@ -367,8 +367,8 @@ export function MarketPanel({
           const label =
             orgVisibility === "personal"
               ? "仅自己"
-              : orgVisibility === "public"
-                ? "公开"
+              : (orgVisibility === "platform" || orgVisibility === "public")
+                ? "全平台"
                 : "组织内部";
           if (String(item.stats?.visibility || "") !== label) return false;
         }
@@ -608,7 +608,7 @@ export function MarketPanel({
                       options={[
                         { value: "personal", label: "仅自己" },
                         { value: "org", label: "组织内部" },
-                        { value: "public", label: "公开" },
+                        { value: "platform", label: "全平台" },
                       ]}
                       onChange={(value) => setOrgVisibility(value || "")}
                     />

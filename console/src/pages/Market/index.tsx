@@ -10,6 +10,7 @@ import {
   type MarketInstallController,
 } from "../Settings/Market/useMarketInstall";
 import { useAgentStore } from "../../stores/agentStore";
+import { useConsoleProfile } from "../../hooks/useConsoleProfile";
 import { BEEAGENT_ORG_PROVIDER_KEY } from "../Settings/Market/orgMarketSource";
 import styles from "./index.module.less";
 
@@ -44,6 +45,8 @@ export default function MarketplacePage() {
   const source = searchParams.get("source");
   const selectedAgent = useAgentStore((state) => state.selectedAgent);
   const install = useMarketInstall({ selectedAgent });
+  const { profile } = useConsoleProfile();
+  const hideCommunity = Boolean(profile?.features?.restricted_customer);
   // Skills tab defaults to org library when no explicit source is set.
   const preferredProviders =
     tab === "skills"
@@ -60,6 +63,15 @@ export default function MarketplacePage() {
     return (
       <Navigate
         to={`/market?tab=skills&source=${BEEAGENT_ORG_PROVIDER_KEY}${suffix}`}
+        replace
+      />
+    );
+  }
+
+  if (hideCommunity && tab === "community") {
+    return (
+      <Navigate
+        to={`/market?tab=skills&source=${BEEAGENT_ORG_PROVIDER_KEY}`}
         replace
       />
     );

@@ -12,6 +12,12 @@ vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: mocks.isMobile }));
 vi.mock("@/utils/openExternalLink", () => ({
   openExternalLink: mocks.openExternalLink,
 }));
+vi.mock("@/hooks/useConsoleProfile", () => ({
+  useConsoleProfile: () => ({
+    profile: { features: { restricted_customer: false } },
+    loading: false,
+  }),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

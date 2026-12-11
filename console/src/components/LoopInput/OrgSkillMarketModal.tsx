@@ -39,7 +39,7 @@ export function OrgSkillMarketModal({
   const [name, setName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<"org" | "public">("org");
+  const [visibility, setVisibility] = useState<"org" | "platform">("org");
   const [contentMd, setContentMd] = useState(SAMPLE_SKILL_MD);
   const [publishing, setPublishing] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
@@ -209,7 +209,7 @@ export function OrgSkillMarketModal({
               },
               {
                 label: t("chat.skillPicker.orgMarketVisibilityPublic"),
-                value: "public",
+                value: "platform",
               },
             ]}
           />

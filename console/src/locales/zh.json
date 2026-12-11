@@ -3099,6 +3099,7 @@
     "exitFullscreen": "退出全屏预览",
     "loadFailed": "文件加载失败。请确认文件仍在当前智能体工作区的主工作目录中。",
     "previewUnavailable": "暂不支持预览，仍可查看元数据并下载。",
+    "docxTextPreviewHint": "文本预览（不含排版、图片与复杂样式）",
     "mentionInChat": "在聊天中引用",
     "expandWorkspace": "展开工作区",
     "openWorkspace": "打开工作区",
@@ -4190,7 +4191,7 @@
       "orgMarketBundleHint": "推荐上传完整技能包（含 SKILL.md、scripts、references、assets）。",
       "orgMarketZipDrop": "点击或拖拽上传 .zip",
       "orgMarketZipStructure": "包内需含 SKILL.md；可选 scripts/、references/、assets/",
-      "orgMarketZipUpdateHint": "请上传同名技能包（SKILL.md 的 name 须为 {{name}}），将覆盖当前版本。",
+      "orgMarketZipUpdateHint": "请上传同名技能包（SKILL.md 的 name 须为 {{name}}）。确认后将覆盖组织市场中的当前版本与技能文件；已安装到各 runtime 的副本不会自动替换，列表会出现「有更新」，需手动同步安装。日常对话不受影响。",
       "orgMarketZipRequired": "请先选择 zip 技能包",
       "orgMarketVersionPlaceholder": "版本号（如 1.0.0，可选）",
       "orgMarketVersionHint": "新建默认 1.0.0；同名再发布且留空时自动 patch +1。更新时间会写入列表。",
@@ -4228,7 +4229,12 @@
         "yanlian-jiaoben": "演练脚本",
         "shensu-chegao": "申诉撤稿",
         "shuju-chuli": "数据处理",
-        "yuqing-baogao": "报告生成"
+        "quanshang-xinxi-fenlei": "券商信息分类",
+        "yuqing-baogao": "报告生成",
+        "shijian-fenxi": "事件分析",
+        "yuqing-jianping": "舆情简评",
+        "xinxishuxing-yanpan": "信息属性研判",
+        "bank-yuqing-daily-docx": "舆情日报"
       },
       "hints": {
         "koujing-xiezhuan": "对外口径 / 口径卡 / 事件回应",
@@ -4241,23 +4247,35 @@
         "yanlian-jiaoben": "舆情演练 / 桌面推演剧本",
         "shensu-chegao": "申诉函 / 撤稿函 / 投诉函",
         "shuju-chuli": "上传 Excel 打标回填并交付表格",
-        "yuqing-baogao": "周报 / 月报 / 季度报 / 年报 Word"
+        "quanshang-xinxi-fenlei": "券商舆情四分类 / 正负中噪音 / 场景判定",
+        "yuqing-baogao": "周报 / 月报 / 季度报 / 年报 Word",
+        "shijian-fenxi": "事件复盘 / 传播特征 / 媒体沟通与话术",
+        "yuqing-jianping": "舆情简评 / 要点提炼",
+        "xinxishuxing-yanpan": "信息属性研判 / 正负中噪音",
+        "bank-yuqing-daily-docx": "舆情日报 Word 交付"
       }
     },
     "composer": {
-      "tools": "聊天工具",
+      "tools": "更多工具",
       "menu": {
         "speech": "语音输入",
         "attach": "添加附件",
         "loop": "运行模式",
         "model": "模型",
         "context": "上下文",
-        "project-directory": "工作目录",
-        "approval": "审批模式"
+        "project-directory": "工作区",
+        "approval": "审批模式",
+        "skill-picker": "专项能力",
+        "org-knowledge": "企业知识"
       },
       "attach": "添加附件",
       "send": "发送消息",
-      "stop": "停止生成"
+      "stop": "停止生成",
+      "groups": {
+        "create": "创作与模型",
+        "knowledge": "知识与工作区",
+        "other": "更多"
+      }
     },
     "emptyOutputError": "助手返回了空响应。",
     "commands": {
@@ -4301,6 +4319,8 @@
       "tooltipNoMultimodal": "文档可正常上传；当前模型可能无法直接「看懂」图片或视频",
       "fileSizeLimit": "单文件不超过 {{limit}}MB",
       "fileSizeExceeded": "文件大小超过 {{limit}}MB 限制。当前文件：{{size}}MB",
+      "fileCountLimit": "单次最多 {{limit}} 个文件",
+      "fileCountExceeded": "单次最多上传 {{limit}} 个文件",
       "multimodalDisabled": "当前模型不支持文件上传",
       "multimodalWarning": "当前模型可能无法直接理解图片/视频；文档仍可上传到工作区由智能体分析",
       "imageOnlyAccept": "当前模型仅支持图片文件",
@@ -4335,7 +4355,19 @@
       "transcriptionFailed": "语音转录失败",
       "microphoneError": "无法访问麦克风",
       "fileTooLarge": "录音文件过大（{{size}}MB），最大支持 {{limit}}MB",
-      "recordingTooLong": "录音时长超过限制（{{limit}}秒）"
+      "recordingTooLong": "录音时长超过限制（{{limit}}秒）",
+      "micHelpTitle": "麦克风异常，请检查本机设置",
+      "micHelpPermissionTitle": "未获得麦克风权限",
+      "micHelpDeviceTitle": "未检测到可用麦克风",
+      "micHelpBusyTitle": "麦克风无法读取",
+      "micHelpEmptyTitle": "未识别到有效语音",
+      "micHelpIntro": "录音或转写出现异常，多半与本机麦克风权限、设备或输入音量有关，可按下列步骤排查：",
+      "micHelpStepBrowser": "浏览器地址栏左侧的站点权限中，确认已允许「麦克风」，拒绝后需改为允许并刷新页面。",
+      "micHelpStepOs": "系统设置 → 隐私 / 声音 中，确认已授权浏览器使用麦克风，且输入设备已启用。",
+      "micHelpStepDevice": "确认系统默认输入设备正确，并关闭其他正在独占麦克风的应用（会议软件、录音工具等）。",
+      "micHelpStepVolume": "对着麦克风说话时，系统输入电平应有波动；若始终无声，请检查静音、音量或硬件连接。",
+      "micHelpEmptyHint": "本次录音已完成，但没有转写出文字。请确认说话音量足够，并按上面步骤检查本机麦克风。",
+      "micHelpOk": "知道了"
     },
     "search": {
       "title": "搜索聊天",
@@ -4681,6 +4713,7 @@
       "overview": "运行概览",
       "runtimes": "运行环境",
       "users": "用户",
+      "organizations": "组织",
       "credentials": "凭据",
       "audit": "审计日志",
       "settings": "系统设置",
@@ -4994,7 +5027,12 @@
       "hint": "请设置至少八位的临时密码。该用户只能访问其个人租户拥有的运行环境。",
       "username": "用户名",
       "temporaryPassword": "临时密码",
-      "role": "角色",
+      "role": "账号类型",
+      "roleHint": "账号类型仅区分 Hub 超管与普通账号；业务权限请在下方选择权限角色。",
+      "rbacRoles": "权限角色",
+      "rbacRolesHint": "来自「权限控制」中的角色模板（含你新建的角色）。可多选。",
+      "rbacRolesPlaceholder": "选择权限角色",
+      "rbacRolesLoadFailed": "权限角色加载失败，仍可先创建账号，稍后再到权限控制里分配。",
       "submit": "创建账号"
     },
     "credentialForm": {
@@ -5293,6 +5331,32 @@
         "passwordMemberOnly": "这里只能重置普通成员的密码。",
         "connectionDisabled": "供应商已停用。请在供应商卡片上打开开关后，再测试或设为默认模型。"
       }
+    },
+    "organizations": {
+      "title": "组织",
+      "description": "把账号归入业务组织。技能设为「组织可见」时，仅同组织成员/组织管理员（及 Hub 超管）能看到。",
+      "create": "新建组织",
+      "list": "组织列表",
+      "members": "组织成员",
+      "empty": "还没有组织。先新建一个，再把账号加进去。",
+      "selectHint": "从左侧选择一个组织以管理成员。",
+      "memberCount": "{{count}} 人",
+      "pickUser": "选择账号",
+      "addMember": "加入组织",
+      "removeMember": "移出",
+      "removeMemberTitle": "将 {{user}} 移出该组织？",
+      "noMembers": "该组织还没有成员。",
+      "roleMember": "成员",
+      "roleAdmin": "组织管理员",
+      "orgId": "组织 ID",
+      "orgName": "组织名称",
+      "orgNamePlaceholder": "例如：台州银行",
+      "orgDescription": "描述",
+      "required": "请填写组织 ID 与名称",
+      "memberRequired": "请选择要加入的账号",
+      "deleteTitle": "删除组织 {{name}}？",
+      "deleteHint": "成员关系会一并删除；已挂到该组织的技能仍保留 org_id，需另行调整。",
+      "saved": "已保存"
     },
     "rbac": {
       "title": "权限控制",

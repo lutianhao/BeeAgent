@@ -64,9 +64,12 @@ export function filterThinkingMessages(
 export function getCollapsedStepRenderKey(
   firstId: string | number,
   mode: ResponseMessageDisplayMode,
-  status: CollapsedStepPresentation["status"],
+  // Kept for call-site compatibility; status must NOT be part of the React key.
+  // Including it remounts LazyAccordion on turn completion and collapses open
+  // step trees without scroll compensation (long-chat jump-to-top).
+  _status?: CollapsedStepPresentation["status"],
 ): string {
-  return `steps-${firstId}-${mode}-${status}`;
+  return `steps-${firstId}-${mode}`;
 }
 
 export function getCollapsedStepPresentation(

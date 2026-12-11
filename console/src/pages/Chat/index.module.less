@@ -23,12 +23,41 @@
       }
     }
 
+    [class$="-sender-content"] {
+      border-radius: 22px;
+      border: 1px solid
+        color-mix(in srgb, var(--app-border, #e5e7eb) 85%, transparent);
+      background: var(--app-bg-elevated, #fff);
+      box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.04),
+        0 10px 28px rgba(15, 23, 42, 0.06);
+      padding: 14px 14px 10px;
+      transition:
+        box-shadow 0.2s ease,
+        border-color 0.2s ease;
+
+      &:focus-within {
+        border-color: color-mix(
+          in srgb,
+          var(--app-accent, #1668dc) 35%,
+          var(--app-border, #e5e7eb)
+        );
+        box-shadow:
+          0 1px 2px rgba(15, 23, 42, 0.04),
+          0 12px 32px rgba(22, 104, 220, 0.1);
+      }
+    }
+
     [class$="-sender-content-bottom"] {
       container-type: inline-size;
+      display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      row-gap: 8px;
-      column-gap: 6px;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      row-gap: 0;
+      column-gap: 10px;
+      margin-top: 6px;
+      padding-top: 2px;
       font-size: var(--app-font-caption);
 
       :where(
@@ -42,8 +71,10 @@
     }
 
     textarea[data-sender-input="true"] {
-      font-size: var(--app-font-body) !important;
-      line-height: 1.5 !important;
+      min-height: 52px !important;
+      padding-inline: 4px !important;
+      font-size: 15px !important;
+      line-height: 1.55 !important;
     }
 
     [class$="-welcome-prompts-greeting"] {
@@ -70,51 +101,87 @@
       white-space: nowrap;
     }
 
-    /* Two-row composer toolbar, both rows centered:
-     *  row 1 — voice / attach / loop / model (prefix)
-     *  row 2 — skill / agent / approval / send (actions) */
+    /* WorkBuddy-style single toolbar: left tools ····· right actions */
     [class$="-sender-actions-list"] {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: flex-end;
       column-gap: 6px;
       min-width: 0;
-      width: 100%;
-      max-width: 100%;
-      flex: 1 0 max-content;
+      width: auto;
+      max-width: none;
+      flex: 0 0 auto;
       flex-wrap: nowrap;
-      row-gap: 8px;
+      margin-left: auto;
     }
 
     [class$="-sender-prefix"] {
       width: auto;
-      flex: 1 0 max-content;
-      min-width: max-content;
-      max-width: 100%;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: none;
       overflow: visible;
 
       > div {
-        display: flex;
-        flex-wrap: wrap;
+        display: inline-flex;
+        flex-wrap: nowrap;
         align-items: center;
-        justify-content: center;
-        gap: 6px;
-        width: 100%;
+        justify-content: flex-start;
+        gap: 2px;
+        width: auto;
         min-width: 0;
       }
     }
 
     [class$="-sender-prefix"] button,
-    [class$="-sender-actions-list"] button,
-    [class$="-sender-actions-btn"] {
-      min-height: var(--app-icon-button);
+    [class$="-sender-actions-list-presets"] button,
+    [class$="-sender-actions-btn"]:not([class*="send"]):not([class*="Send"]) {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      min-height: 34px;
+      padding: 0;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      color: #5b6472;
+    }
+
+    [class$="-sender-prefix"] button:hover,
+    [class$="-sender-actions-list-presets"] button:hover {
+      background: rgba(15, 23, 42, 0.06);
+      color: #111827;
     }
 
     [class$="-sender-prefix"] button svg,
     [class$="-sender-actions-list"] button svg,
     [class$="-sender-actions-btn"] svg {
-      width: var(--app-icon-default);
-      height: var(--app-icon-default);
+      width: 18px;
+      height: 18px;
+    }
+
+    [class$="-sender-actions-btn"],
+    button[aria-label*="发送"],
+    button[aria-label*="Send"] {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: 999px;
+    }
+
+    button[aria-label*="发送"]:not(:disabled),
+    button[aria-label*="Send"]:not(:disabled) {
+      background: #111827;
+      color: #fff;
+      border: none;
+    }
+
+    button[aria-label*="发送"]:disabled,
+    button[aria-label*="Send"]:disabled {
+      background: rgba(15, 23, 42, 0.08);
+      color: rgba(15, 23, 42, 0.35);
+      border: none;
     }
 
     // The SDK stop square occupies only a quarter of its SVG canvas.
@@ -154,21 +221,51 @@
 }
 
 .composerToolsToggle {
-  display: none;
-  width: 36px;
-  height: 36px;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
   padding: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--app-border);
-  border-radius: 6px;
+  border: none;
+  border-radius: 999px;
   background: transparent;
-  color: inherit;
+  color: #111827;
   font-size: var(--app-icon-default);
   cursor: pointer;
+  flex: 0 0 auto;
+  order: -100;
 }
 
-.chatPageRoot .chatMessagesArea :global([data-composer-overflow="true"]) {
+.composerToolsToggle:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #111827;
+}
+
+.composerToolsToggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Parked in the + menu; keep mounted so existing click/popover owners work. */
+.composerTrayItem {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+/* Legacy narrow-width overflow: disabled when plus-tray layout is active
+ * so mic / attach / skill / approval stay visible. */
+.chatPageRoot .chatMessagesArea
+  :global([data-composer-overflow="true"]:not([data-composer-plus-tray="true"])) {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -264,7 +361,23 @@
     white-space: nowrap;
   }
 
-  @container composer-control (max-width: 32px) {
+  /* Prefer icon (and optional keep-badge) over mid-string ellipsis when the
+   * responsive solver shrinks a control below a readable label width. */
+  @container composer-control (max-width: 108px) {
+    :global(
+      [data-composer-collapse-content]:not([data-composer-collapse-keep])
+    ) {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      width: 0 !important;
+      min-width: 0 !important;
+      margin: 0 !important;
+      overflow: hidden;
+    }
+  }
+
+  @container composer-control (max-width: 40px) {
     :global([data-composer-collapse-content]) {
       opacity: 0;
       visibility: hidden;
@@ -324,12 +437,12 @@
 
 .senderActionAffix {
   display: inline-flex;
-  flex: 0 1 auto !important;
-  flex-wrap: wrap;
+  flex: 0 0 auto !important;
+  flex-wrap: nowrap;
   min-width: 0;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 4px;
 
   > * {
     min-width: 0;
@@ -361,6 +474,25 @@
 .senderSkillControl {
   flex: 0 0 auto !important;
   max-width: min(160px, 18vw);
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 10px 0 8px !important;
+  border-radius: 999px !important;
+  border: 1px solid transparent !important;
+  background: rgba(15, 23, 42, 0.04) !important;
+  color: #1f2937 !important;
+  gap: 4px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+
+  &:hover {
+    background: rgba(15, 23, 42, 0.07) !important;
+  }
+
+  svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
 }
 
 .senderProjectControl {
@@ -371,6 +503,24 @@
 
 .senderApprovalControl {
   flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 8px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  background: #fff !important;
+  color: #4b5563 !important;
+  box-shadow: none !important;
+
+  :global([data-composer-collapse-content]) {
+    max-width: 0 !important;
+    opacity: 0 !important;
+    overflow: hidden !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
 }
 
 @media (max-width: 1024px) {
@@ -421,7 +571,8 @@
   /* Wide mode follows the available chat width while keeping the visual
    * gutter shown by Spark Chat. The percentage responds to side panels too. */
   &.wideMode {
-    --chat-wide-gutter: clamp(20px, 2%, 32px);
+    /* Keep a slim gutter so wide mode fills the viewport (avoid half-page scroll). */
+    --chat-wide-gutter: clamp(8px, 1%, 16px);
 
     :global {
       .qwenpaw-bubble-list,
@@ -445,6 +596,20 @@
 
       .qwenpaw-chat-anywhere-sender-wrapper {
         padding-inline: var(--chat-wide-gutter) !important;
+      }
+
+      /* Assistant/user bubbles should use the available column width. */
+      [class*="bubble-content-wrapper"],
+      [class*="bubble-content"],
+      [class*="bubble-list-item"] {
+        max-width: 100% !important;
+      }
+
+      [class*="bubble-start"] .x-markdown,
+      [class*="bubble-assistant"] .x-markdown {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
     }
   }
@@ -558,8 +723,9 @@
     [class$="-sender-actions-list"] {
       min-width: 0;
       max-width: 100%;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       column-gap: 4px;
+      row-gap: 4px;
     }
   }
 
@@ -626,9 +792,11 @@
       display: flex;
       min-width: 0;
       max-width: 100%;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: flex-end;
       column-gap: 4px;
+      row-gap: 4px;
       margin-left: 0;
     }
 
@@ -786,19 +954,63 @@
   }
 
   [class*="bubble-start"] .x-markdown pre,
-  [class*="bubble-start"] .x-markdown table,
-  [class*="bubble-assistant"] .x-markdown pre,
-  [class*="bubble-assistant"] .x-markdown table {
+  [class*="bubble-assistant"] .x-markdown pre {
     max-width: 100%;
     overflow-x: auto;
+    white-space: pre;
   }
 
-  [class*="bubble-start"] .x-markdown pre,
-  [class*="bubble-assistant"] .x-markdown pre {
-    white-space: pre;
+  /* Wide tables: keep display:table so thead/tbody share column widths.
+   * Horizontal scroll lives on the markdown host (not display:block on table,
+   * which previously split header/body into two independently sized tables). */
+  [class*="bubble-start"] .x-markdown,
+  [class*="bubble-assistant"] .x-markdown {
+    overflow-x: auto;
+    overflow-y: visible;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  [class*="bubble-start"] .x-markdown table,
+  [class*="bubble-assistant"] .x-markdown table {
+    display: table;
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+    border-collapse: collapse;
+  }
+
+  [class*="bubble-start"] .x-markdown th,
+  [class*="bubble-start"] .x-markdown td,
+  [class*="bubble-assistant"] .x-markdown th,
+  [class*="bubble-assistant"] .x-markdown td {
+    white-space: normal;
   }
 }
 /* End #6852 */
+
+/* Long-chat jump / mosaic: vendor bubbles use content-visibility:auto with a
+ * small intrinsic placeholder. Scrolling to older turns then looks blurred or
+ * snaps to the top when sizes settle. Force visible paint in the chat list and
+ * disable scroll anchoring on the reverse scroller.
+ * Match prefixCls('bubble') roots (e.g. *-bubble / *-bubble-start) and data-role. */
+.chatMessagesArea :global {
+  [class*="chat-anywhere-message-list-bubble-scroll"],
+  [class*="bubble-list-scroll"],
+  [class*="message-list-bubble-scroll"] {
+    overflow-anchor: none;
+  }
+
+  [class*="bubble"]:not([class*="bubble-list"]):not([class*="bubble-scroll"]),
+  [data-role="assistant"],
+  [data-role="user"],
+  [data-role="system"] {
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+    overflow-anchor: none;
+  }
+}
 
 /* Fix #6583: Keep enough attachment cards visible to verify a multi-file
  * selection, while bounding very large drops to three scrollable rows. */
@@ -829,6 +1041,22 @@
 }
 /* End #6583 */
 
+/* Composer attachment cards default to 140px, which truncates Chinese
+ * filenames to a few characters. Grow with the name so the full label
+ * is visible; keep ellipsis only for extreme lengths beyond max-width. */
+.chatMessagesArea :global {
+  .qwenpaw-sender-header .qwenpaw-attachment-list-card-type-overview {
+    width: auto;
+    min-width: 140px;
+    max-width: min(360px, 100%);
+  }
+
+  .qwenpaw-sender-header .qwenpaw-attachment-list-card-name {
+    max-width: none;
+  }
+}
+/* End attachment filename display */
+
 /* ---- Rate-limit guidance banner ---- */
 .rateLimitBanner {
   display: flex;
@@ -853,4 +1081,22 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* Force-paint chat bubbles; disable reverse-list scroll anchoring. */
+.chatMessagesArea :global {
+  [class*="chat-anywhere-message-list-bubble-scroll"],
+  [class*="bubble-list-scroll"],
+  [class*="message-list-bubble-scroll"] {
+    overflow-anchor: none !important;
+  }
+
+  [class*="bubble"]:not([class*="bubble-list"]):not([class*="bubble-scroll"]),
+  [data-role="assistant"],
+  [data-role="user"],
+  [data-role="system"] {
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+    overflow-anchor: none !important;
+  }
 }

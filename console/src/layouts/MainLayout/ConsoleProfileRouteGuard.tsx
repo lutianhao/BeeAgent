@@ -9,9 +9,14 @@ import { useRoutes } from "../../plugins/registry/hooks";
 import { pickSelectedKey } from "./routeSelection";
 
 /** Always reachable even when not listed in member nav.show. */
-const ALWAYS_ALLOWED = new Set(["core.chat", "core.settings-center"]);
+const ALWAYS_ALLOWED = new Set([
+  // "/" redirects to chat; must not treat core.root as a forbidden page.
+  "core.root",
+  "core.chat",
+  "core.settings-center",
+]);
 
-const FALLBACK_PATH = "/market";
+const FALLBACK_PATH = "/chat";
 
 /**
  * Redirect members away from deep-linked routes that console-profile.nav
@@ -32,7 +37,7 @@ export function ConsoleProfileRouteGuard() {
     if (ALWAYS_ALLOWED.has(selectedKey)) return;
     if (isMenuIdAllowed(selectedKey, profile)) return;
 
-    message.warning("当前账号无权访问该页面，已返回技能市场");
+    message.warning("当前账号无权访问该页面，已返回对话");
     navigate(FALLBACK_PATH, { replace: true });
   }, [loading, location.pathname, navigate, profile, routes]);
 
