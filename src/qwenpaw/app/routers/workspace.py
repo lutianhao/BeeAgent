@@ -524,7 +524,21 @@ async def download_workspace_file(
     files_root = await _resolve_files_root(request, workspace, root)
 
     def _resolve_download() -> tuple[Path, os.stat_result, str, str]:
-        target = resolve_workspace_path(files_root, path)
+        try:
+            target = resolve_workspace_path(files_root, path)
+            if not target.is_file():
+                raise FileNotFoundError(path)
+        except (FileNotFoundError, OSError, InvalidWorkspacePath):
+            # Chat cards often keep sandbox-absolute paths like
+            # workspaces/<id>/deliverables/foo.xlsx. When root=project already
+            # points at workspaces/<id>, that doubles the prefix and 404s.
+            # Fall back to the agent working dir for the same relative path.
+            if root == "project" and files_root != workspace.workspace_dir:
+                target = resolve_workspace_path(workspace.workspace_dir, path)
+                if not target.is_file():
+                    raise FileNotFoundError(path) from None
+            else:
+                raise
         info = target.stat()
         filename = target.name.replace('"', "")
         media_type = (

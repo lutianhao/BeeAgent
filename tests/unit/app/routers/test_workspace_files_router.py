@@ -292,6 +292,30 @@ def test_download_streams_safe_file_and_rejects_traversal(
     assert traversal.status_code == 400
 
 
+def test_download_falls_back_to_agent_workspace_for_sandbox_paths(
+    files_client: TestClient,
+) -> None:
+    """Sandbox-absolute card paths still download when root=project 404s."""
+    workspace_dir = files_client.app.state.workspace_dir
+    nested = workspace_dir / "workspaces" / "default" / "deliverables"
+    nested.mkdir(parents=True)
+    target = nested / "report.xlsx"
+    target.write_bytes(b"xlsx-bytes")
+
+    # Path as emitted by send_file after stripping /workspace/: still includes
+    # workspaces/default even though project_dir is a different folder.
+    response = files_client.get(
+        "/api/workspace/file-download",
+        params={
+            "path": "workspaces/default/deliverables/report.xlsx",
+            "root": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"xlsx-bytes"
+
+
 def test_workspace_root_is_independent_from_project_root(
     files_client: TestClient,
 ) -> None:

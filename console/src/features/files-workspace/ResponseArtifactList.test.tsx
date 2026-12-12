@@ -425,7 +425,33 @@ describe("ResponseArtifactList", () => {
     expect(event.detail.target).toEqual({
       source: "workspace",
       path: "预案口径/deliverables/报告.docx",
-      root: "project",
+      root: "workspace",
+    });
+    window.removeEventListener("qwenpaw:open-file-preview", listener);
+  });
+
+  it("keeps /workspace/workspaces/<id>/... under the agent workspace root", () => {
+    const listener = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", listener);
+    render(
+      <ResponseArtifactList
+        messages={successfulSendFile(
+          "/workspace/workspaces/default/deliverables/贵州银行.xlsx",
+        )}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "贵州银行.xlsx /workspace/workspaces/default/deliverables/贵州银行.xlsx",
+      }),
+    );
+
+    const event = listener.mock.calls[0][0] as CustomEvent;
+    expect(event.detail.target).toEqual({
+      source: "workspace",
+      path: "workspaces/default/deliverables/贵州银行.xlsx",
+      root: "workspace",
     });
     window.removeEventListener("qwenpaw:open-file-preview", listener);
   });
