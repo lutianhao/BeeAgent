@@ -12,10 +12,11 @@ import copy
 import json
 import logging
 import mimetypes
+import os
+import re
 import secrets
 import stat
 import tempfile
-import os
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -524,21 +525,50 @@ async def download_workspace_file(
     files_root = await _resolve_files_root(request, workspace, root)
 
     def _resolve_download() -> tuple[Path, os.stat_result, str, str]:
-        try:
-            target = resolve_workspace_path(files_root, path)
-            if not target.is_file():
-                raise FileNotFoundError(path)
-        except (FileNotFoundError, OSError, InvalidWorkspacePath):
-            # Chat cards often keep sandbox-absolute paths like
-            # workspaces/<id>/deliverables/foo.xlsx. When root=project already
-            # points at workspaces/<id>, that doubles the prefix and 404s.
-            # Fall back to the agent working dir for the same relative path.
-            if root == "project" and files_root != workspace.workspace_dir:
-                target = resolve_workspace_path(workspace.workspace_dir, path)
-                if not target.is_file():
-                    raise FileNotFoundError(path) from None
-            else:
-                raise
+        # Card paths are often sandbox-absolute (/workspace/workspaces/<id>/...).
+        # Agent workspace_dir is already .../workspaces/<id>, so the same
+        # relative path double-prefixes and 404s. Try several roots/suffixes.
+        path_candidates = [path]
+        stripped = re.sub(r"^workspaces/[^/]+/", "", path, count=1)
+        if stripped and stripped != path:
+            path_candidates.append(stripped)
+
+        root_candidates = [files_root]
+        agent_root = Path(workspace.workspace_dir).expanduser()
+        if agent_root.resolve() != files_root.resolve():
+            root_candidates.append(agent_root)
+        # Parent of workspaces/<id> is usually the sandbox WORKING_DIR.
+        working_dir = agent_root.parent.parent if agent_root.name else None
+        if (
+            working_dir is not None
+            and agent_root.parent.name == "workspaces"
+            and working_dir.resolve()
+            not in {candidate.resolve() for candidate in root_candidates}
+        ):
+            root_candidates.append(working_dir)
+
+        last_error: Exception | None = None
+        target: Path | None = None
+        for candidate_root in root_candidates:
+            for candidate_path in path_candidates:
+                try:
+                    resolved = resolve_workspace_path(
+                        candidate_root,
+                        candidate_path,
+                    )
+                    if resolved.is_file():
+                        target = resolved
+                        break
+                    last_error = FileNotFoundError(candidate_path)
+                except (FileNotFoundError, OSError, InvalidWorkspacePath) as exc:
+                    last_error = exc
+            if target is not None:
+                break
+        if target is None:
+            if isinstance(last_error, InvalidWorkspacePath):
+                raise last_error
+            raise FileNotFoundError(path) from last_error
+
         info = target.stat()
         filename = target.name.replace('"', "")
         media_type = (

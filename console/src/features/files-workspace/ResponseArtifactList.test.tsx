@@ -425,12 +425,12 @@ describe("ResponseArtifactList", () => {
     expect(event.detail.target).toEqual({
       source: "workspace",
       path: "预案口径/deliverables/报告.docx",
-      root: "workspace",
+      root: "project",
     });
     window.removeEventListener("qwenpaw:open-file-preview", listener);
   });
 
-  it("keeps /workspace/workspaces/<id>/... under the agent workspace root", () => {
+  it("strips /workspace/workspaces/<id>/ so paths sit under the agent root", () => {
     const listener = vi.fn();
     window.addEventListener("qwenpaw:open-file-preview", listener);
     render(
@@ -450,8 +450,34 @@ describe("ResponseArtifactList", () => {
     const event = listener.mock.calls[0][0] as CustomEvent;
     expect(event.detail.target).toEqual({
       source: "workspace",
-      path: "workspaces/default/deliverables/贵州银行.xlsx",
-      root: "workspace",
+      path: "deliverables/贵州银行.xlsx",
+      root: "project",
+    });
+    window.removeEventListener("qwenpaw:open-file-preview", listener);
+  });
+
+  it("strips agent workspace prefix for files directly under workspaces/<id>", () => {
+    const listener = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", listener);
+    render(
+      <ResponseArtifactList
+        messages={successfulSendFile(
+          "/workspace/workspaces/default/华兴银行正面宣传信息_续筛标注4.xlsx",
+        )}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "华兴银行正面宣传信息_续筛标注4.xlsx /workspace/workspaces/default/华兴银行正面宣传信息_续筛标注4.xlsx",
+      }),
+    );
+
+    const event = listener.mock.calls[0][0] as CustomEvent;
+    expect(event.detail.target).toEqual({
+      source: "workspace",
+      path: "华兴银行正面宣传信息_续筛标注4.xlsx",
+      root: "project",
     });
     window.removeEventListener("qwenpaw:open-file-preview", listener);
   });

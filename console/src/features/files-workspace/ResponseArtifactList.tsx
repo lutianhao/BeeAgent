@@ -130,18 +130,22 @@ function normalizedToolName(name: string): string {
 
 function targetForPath(path: string): FileTarget | null {
   const normalized = path.trim().replace(/\\/g, "/");
-  // Hub/runtime sandboxes mount the agent working dir at /workspace.
-  // Absolute /workspace/... paths must stay relative to that working dir
-  // (root=workspace). Using root=project double-prefixes when the chat
-  // project is already workspaces/<id>, which 404s downloads.
+  // Hub sandboxes mount WORKING_DIR at /workspace, while the active agent's
+  // workspace_dir is already /workspace/workspaces/<id>. Strip both prefixes
+  // so downloads resolve under the agent/project root instead of nesting
+  // workspaces/<id>/workspaces/<id>/...
   const workspaceRootMatch = normalized.match(/^\/workspace\/+(.+)$/i);
   if (workspaceRootMatch) {
-    const relative = workspaceRootMatch[1];
+    let relative = workspaceRootMatch[1];
+    const underAgentWorkspace = relative.match(/^workspaces\/[^/]+\/(.*)$/);
+    if (underAgentWorkspace) {
+      relative = underAgentWorkspace[1];
+    }
     if (
       relative &&
       !relative.split("/").some((segment) => !segment || segment === "..")
     ) {
-      return { source: "workspace", path: relative, root: "workspace" };
+      return { source: "workspace", path: relative, root: "project" };
     }
   }
 

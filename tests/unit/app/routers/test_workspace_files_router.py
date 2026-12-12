@@ -316,6 +316,49 @@ def test_download_falls_back_to_agent_workspace_for_sandbox_paths(
     assert response.content == b"xlsx-bytes"
 
 
+def test_download_strips_workspaces_prefix_when_agent_root_already_there(
+    files_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Agent workspace_dir is workspaces/<id>; strip that prefix on download."""
+    working = files_client.app.state.workspace_dir
+    agent_root = working / "workspaces" / "default"
+    agent_root.mkdir(parents=True)
+    target = agent_root / "华兴银行.xlsx"
+    target.write_bytes(b"hx-bank")
+
+    async def get_workspace(_request):
+        return SimpleNamespace(
+            agent_id="files-test",
+            workspace_dir=agent_root,
+        )
+
+    async def get_project_dir(_request, _workspace):
+        return agent_root
+
+    monkeypatch.setattr(
+        workspace_router,
+        "get_agent_for_request",
+        get_workspace,
+    )
+    monkeypatch.setattr(
+        workspace_router,
+        "get_project_dir_for_request",
+        get_project_dir,
+    )
+
+    response = files_client.get(
+        "/api/workspace/file-download",
+        params={
+            "path": "workspaces/default/华兴银行.xlsx",
+            "root": "workspace",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"hx-bank"
+
+
 def test_workspace_root_is_independent_from_project_root(
     files_client: TestClient,
 ) -> None:
