@@ -198,7 +198,7 @@ describe("downloadFileFromUrl - input validation", () => {
     h.resolveExternalUrl.mockReturnValue(URL_OK);
     stubFetch({ ok: true });
     await downloadFileFromUrl("/local/report.bin", "report.bin");
-    expect(h.fetchMock).toHaveBeenCalledWith(URL_OK, { headers: undefined });
+    expect(h.fetchMock).toHaveBeenCalledWith(URL_OK, { headers: {} });
   });
 });
 
@@ -369,14 +369,39 @@ describe("downloadFileFromUrl - browser path", () => {
     vi.useFakeTimers();
   });
 
-  it("fetches with the caller headers, clicks the anchor and revokes later", async () => {
-    stubFetch({ ok: true });
+  it("uses native <a download> when Bearer auth can move into ?token=", async () => {
     await downloadFileFromUrl(URL_OK, "report.bin", {
       headers: { Authorization: "Bearer t" },
     });
-    expect(h.fetchMock).toHaveBeenCalledWith(URL_OK, {
-      headers: { Authorization: "Bearer t" },
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(h.anchors).toHaveLength(1);
+    expect(h.anchors[0].href).toContain("token=t");
+    expect(h.anchors[0].download).toBe("report.bin");
+  });
+
+  it("moves chat/agent headers into the query for native download", async () => {
+    await downloadFileFromUrl(URL_OK, "report.bin", {
+      headers: {
+        Authorization: "Bearer tok",
+        "X-Chat-Id": "c1",
+        "X-Agent-Id": "default",
+      },
     });
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(h.anchors[0].href).toContain("token=tok");
+    expect(h.anchors[0].href).toContain("chat_id=c1");
+    expect(h.anchors[0].href).toContain("agent_id=default");
+  });
+
+  it("falls back to fetch+blob when non-auth headers remain", async () => {
+    stubFetch({ ok: true });
+    await downloadFileFromUrl(URL_OK, "report.bin", {
+      headers: { Authorization: "Bearer t", "X-Custom": "1" },
+    });
+    expect(h.fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("token=t"),
+      { headers: { "X-Custom": "1" } },
+    );
     expect(h.createObjectURL).toHaveBeenCalledTimes(1);
     expect(h.anchors).toHaveLength(1);
     expect(h.anchors[0]).toEqual({

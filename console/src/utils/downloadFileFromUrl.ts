@@ -70,6 +70,67 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
   }, 0);
 }
 
+/**
+ * Start a same-origin download via a real navigation URL.
+ * The browser streams to disk immediately (no full-body JS buffer).
+ */
+function triggerNativeBrowserDownload(url: string, filename: string): void {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/**
+ * Move Bearer auth + chat/agent context into the query string so a native
+ * <a download> can authenticate without custom headers (and without buffering
+ * the whole response as a Blob first).
+ */
+function prepareBrowserDownloadRequest(
+  url: string,
+  headers: Record<string, string> | undefined,
+): { url: string; headers: Record<string, string> } {
+  const nextHeaders = { ...(headers ?? {}) };
+  const auth = nextHeaders.Authorization;
+  if (typeof auth !== "string" || !auth.startsWith("Bearer ")) {
+    return { url, headers: nextHeaders };
+  }
+
+  const token = auth.slice("Bearer ".length);
+  delete nextHeaders.Authorization;
+
+  try {
+    const parsed = new URL(
+      url,
+      typeof window !== "undefined" ? window.location.origin : "http://localhost",
+    );
+    if (token && !parsed.searchParams.has("token")) {
+      parsed.searchParams.set("token", token);
+    }
+    const chatId = nextHeaders["X-Chat-Id"];
+    if (chatId) {
+      parsed.searchParams.set("chat_id", chatId);
+      delete nextHeaders["X-Chat-Id"];
+    }
+    const agentId = nextHeaders["X-Agent-Id"];
+    if (agentId) {
+      parsed.searchParams.set("agent_id", agentId);
+      delete nextHeaders["X-Agent-Id"];
+    }
+    const projectDir = nextHeaders["X-Session-Project-Dir"];
+    if (projectDir) {
+      parsed.searchParams.set("project_dir", projectDir);
+      delete nextHeaders["X-Session-Project-Dir"];
+    }
+    return { url: parsed.toString(), headers: nextHeaders };
+  } catch {
+    return { url, headers: { ...(headers ?? {}) } };
+  }
+}
+
 /** Normalize suggested filenames for native save dialogs across platforms. */
 function sanitizeSaveFilename(filename: string): string {
   // Use Windows-safe names for native dialogs so suggested filenames work
@@ -143,7 +204,21 @@ async function downloadWithBrowser(
   filename: string,
   options: DownloadFileOptions,
 ): Promise<void> {
-  const res = await fetch(url, { headers: options.headers });
+  const authHeader = options.headers?.Authorization;
+  const hadAuthToken =
+    (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) ||
+    /(?:\?|&)token=/.test(url);
+  const prepared = prepareBrowserDownloadRequest(url, options.headers);
+  // Prefer native streaming download when auth/context fit in the URL.
+  // Waiting for fetch()+blob() on multi-MB xlsx feels like a hung click.
+  // Unauthenticated / cross-tool callers keep the blob path so
+  // Content-Disposition renaming and error handling stay identical.
+  if (hadAuthToken && Object.keys(prepared.headers).length === 0) {
+    triggerNativeBrowserDownload(prepared.url, filename);
+    return;
+  }
+
+  const res = await fetch(prepared.url, { headers: prepared.headers });
   if (!res.ok) {
     const error = new Error(
       options.errorMessage || `Download failed: ${res.status}`,

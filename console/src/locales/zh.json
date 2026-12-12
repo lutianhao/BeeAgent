@@ -3093,6 +3093,7 @@
     "previewSize": "预览 · {{size}} 字节",
     "backToPreview": "返回预览",
     "download": "下载",
+    "downloading": "正在下载…",
     "downloadFailed": "文件下载失败",
     "resize": "调整文件抽屉宽度",
     "enterFullscreen": "全屏预览",

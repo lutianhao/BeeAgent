@@ -1,5 +1,5 @@
 import { request } from "../request";
-import { getApiUrl } from "../config";
+import { getApiToken, getApiUrl } from "../config";
 import { buildAuthHeaders } from "../authHeaders";
 import { useCodeFileCacheStore } from "../../stores/codeFileCacheStore";
 import type {
@@ -184,8 +184,32 @@ export const workspaceApi = {
     return response.json();
   },
 
-  getFileDownloadUrl: (path: string, root: WorkspaceRoot = "project") =>
-    getApiUrl(workspaceQuery("/workspace/file-download", { path, root })),
+  getFileDownloadUrl: (
+    path: string,
+    root: WorkspaceRoot = "project",
+    options?: {
+      chatId?: string;
+      projectDirOverride?: string;
+      agentId?: string;
+    },
+  ) => {
+    const url = getApiUrl(
+      workspaceQuery("/workspace/file-download", {
+        path,
+        root,
+        ...(options?.chatId ? { chat_id: options.chatId } : {}),
+        ...(!options?.chatId && options?.projectDirOverride
+          ? { project_dir: options.projectDirOverride }
+          : {}),
+        ...(options?.agentId ? { agent_id: options.agentId } : {}),
+      }),
+    );
+    // Native <a download> cannot send Authorization; mirror filePreviewUrl.
+    const token = getApiToken();
+    if (!token) return url;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}token=${encodeURIComponent(token)}`;
+  },
 
   getHtmlFileUriUrl: (path: string, root: WorkspaceRoot = "project") =>
     getApiUrl(workspaceQuery("/workspace/html-file-uri", { path, root })),

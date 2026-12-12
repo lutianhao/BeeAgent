@@ -378,11 +378,15 @@ def create_hub_app(  # pylint: disable=too-many-statements
                 return user
         # Match decoding by the Runtime ASGI server and file preview router.
         normalized_path = unquote(unquote(path)).replace("\\", "/")
-        # Native file previews cannot attach an Authorization header.
+        # Native <img>/<a download> cannot attach an Authorization header;
+        # accept ?token= for preview and workspace file-download GETs.
+        allow_query_token = path.startswith("files/preview/") or path.startswith(
+            "workspace/file-download",
+        )
         if (
             authorization is None
             and request.method in {"GET", "HEAD"}
-            and path.startswith("files/preview/")
+            and allow_query_token
             and not {".", ".."}.intersection(normalized_path.split("/"))
         ):
             token = request.query_params.get("token", "")

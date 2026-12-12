@@ -42,6 +42,8 @@ export interface OpenFilePreviewContext {
   chatId?: string;
   projectDirOverride?: string;
   openPreview: (target: FileTarget, trigger: HTMLElement | null) => void;
+  /** Fired as soon as a non-previewable download is kicked off. */
+  onDownloadStart?: () => void;
   /** Called when a non-previewable file cannot be downloaded. */
   onDownloadError?: (error: unknown) => void;
 }
@@ -64,6 +66,7 @@ export function openFilePreviewOrDownload(
     ctx.onDownloadError?.(new Error("Download URL is empty"));
     return;
   }
+  ctx.onDownloadStart?.();
   void downloadFileFromUrl(url, fileTargetBasename(target), {
     headers: {
       ...buildAuthHeaders(),

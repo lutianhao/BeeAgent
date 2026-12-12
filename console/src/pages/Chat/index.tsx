@@ -2133,6 +2133,12 @@ export default function ChatPage() {
             target: nextTarget,
             trigger: nextTrigger,
           }),
+        onDownloadStart: () => {
+          message.loading(
+            t("files.downloading", { defaultValue: "正在下载…" }),
+            1.2,
+          );
+        },
         onDownloadError: () => {
           message.error(
             t("files.downloadFailed", { defaultValue: "文件下载失败" }),

@@ -3237,6 +3237,7 @@
     "previewSize": "Preview · {{size}} bytes",
     "backToPreview": "Back to Preview",
     "download": "Download",
+    "downloading": "Downloading…",
     "downloadFailed": "File download failed",
     "resize": "Resize Files drawer",
     "enterFullscreen": "Fullscreen preview",

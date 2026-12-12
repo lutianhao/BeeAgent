@@ -83,9 +83,11 @@ async def get_agent_for_request(
     if not target_agent_id and hasattr(request.state, "agent_id"):
         target_agent_id = request.state.agent_id
 
-    # Check X-Agent-Id header
+    # Check X-Agent-Id header (or agent_id query for native <a download>).
     if not target_agent_id:
-        target_agent_id = request.headers.get("X-Agent-Id")
+        target_agent_id = request.headers.get("X-Agent-Id") or request.query_params.get(
+            "agent_id",
+        )
 
     # Load config once for fallback and validation
     config = await run_sync_io(load_config)
@@ -173,7 +175,11 @@ async def get_project_dir_for_request(
 
     chat_meta = None
     pending_override = None
-    chat_id = request.headers.get("X-Chat-Id")
+    # Query fallbacks let native <a download> carry chat/project context
+    # without custom headers.
+    chat_id = request.headers.get("X-Chat-Id") or request.query_params.get(
+        "chat_id",
+    )
     if chat_id:
         chat = await workspace.chat_manager.get_chat(chat_id)
         if chat is None:
@@ -182,7 +188,9 @@ async def get_project_dir_for_request(
             raise HTTPException(status_code=404, detail="Chat not found")
         chat_meta = chat.meta
     else:
-        pending_override = request.headers.get("X-Session-Project-Dir")
+        pending_override = request.headers.get(
+            "X-Session-Project-Dir",
+        ) or request.query_params.get("project_dir")
 
     def _resolve() -> Path:
         try:
@@ -248,7 +256,9 @@ async def get_project_dirs_for_request(
 
     chat_meta = None
     pending_override = None
-    chat_id = request.headers.get("X-Chat-Id")
+    chat_id = request.headers.get("X-Chat-Id") or request.query_params.get(
+        "chat_id",
+    )
     if chat_id:
         chat = await workspace.chat_manager.get_chat(chat_id)
         if chat is None:
@@ -257,7 +267,9 @@ async def get_project_dirs_for_request(
             raise HTTPException(status_code=404, detail="Chat not found")
         chat_meta = chat.meta
     else:
-        pending_override = request.headers.get("X-Session-Project-Dir")
+        pending_override = request.headers.get(
+            "X-Session-Project-Dir",
+        ) or request.query_params.get("project_dir")
 
     def _resolve() -> "ResolvedProjectDirs":
         try:
