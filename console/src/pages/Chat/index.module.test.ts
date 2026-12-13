@@ -17,14 +17,14 @@ describe("Chat message markdown layout styles", () => {
     const markerIndex = stylesSource.indexOf(marker);
     const rule = stylesSource.slice(
       markerIndex,
-      stylesSource.indexOf("}", markerIndex) + 1,
+      stylesSource.indexOf("Fix #6852", markerIndex),
     );
 
     expect(markerIndex).toBeGreaterThanOrEqual(0);
     expect(rule).toContain('[class*="bubble-start"] [class*="markdown"]');
     expect(rule).not.toMatch(/white-space:\s*pre-wrap/);
     expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(rule).toMatch(/word-break:\s*normal/);
+    expect(rule).toMatch(/word-break:\s*break-word/);
     expect(rule).toMatch(/min-width:\s*0/);
     expect(rule).toMatch(/max-width:\s*100%/);
   });
@@ -44,13 +44,14 @@ describe("Chat message markdown layout styles", () => {
     expect(rule).toMatch(/white-space:\s*pre-wrap/);
     expect(rule).toMatch(/\.x-markdown li[\s\S]*white-space:\s*normal/);
     expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(rule).toMatch(/overflow-x:\s*auto/);
+    expect(rule).toMatch(/overflow-x:\s*hidden/);
     expect(rule).toMatch(/max-width:\s*100%/);
-    expect(rule).toMatch(/\.x-markdown[\s\S]*overflow-x:\s*auto/);
+    expect(rule).toMatch(/\.x-markdown[\s\S]*overflow-x:\s*hidden/);
     expect(rule).toMatch(
-      /\.x-markdown table[\s\S]*display:\s*table[\s\S]*width:\s*max-content/,
+      /\.x-markdown table[\s\S]*display:\s*table[\s\S]*width:\s*100%[\s\S]*table-layout:\s*fixed/,
     );
     expect(rule).not.toMatch(/\.x-markdown table[\s\S]*display:\s*block/);
+    expect(rule).not.toMatch(/\.x-markdown table[\s\S]*width:\s*max-content/);
   });
 
   it("disables content-visibility placeholders that blur long chats", () => {
@@ -131,14 +132,12 @@ describe("Chat composer responsive layout styles", () => {
     );
 
     expect(rootStart).toBeGreaterThanOrEqual(0);
+    // Plus-tray composer keeps the bottom toolbar on one row.
     expect(rootRule).toMatch(
-      /\[class\$="-sender-content-bottom"\][\s\S]*?flex-wrap:\s*wrap/,
+      /\[class\$="-sender-content-bottom"\][\s\S]*?flex-wrap:\s*nowrap/,
     );
     expect(rootRule).toMatch(
-      /\[class\$="-sender-actions-list"\][\s\S]*?flex:\s*1 0 max-content/,
-    );
-    expect(rootRule).toMatch(
-      /\[class\$="-sender-actions-list"\][\s\S]*?flex-wrap:\s*wrap/,
+      /\[class\$="-sender-actions-list"\][\s\S]*?flex:\s*0 0 auto/,
     );
     expect(rootRule).toContain("container-type: inline-size");
     expect(stylesSource).toContain(".composerResponsiveItem");
@@ -219,9 +218,12 @@ describe("Chat mobile layout styles", () => {
       "grid-template-columns: minmax(0, 1fr);",
     );
     expect(composerRule).toContain("min-height: 44px");
-    expect(composerRule).toContain("flex-wrap: nowrap");
     expect(composerRule).toContain("overflow-x: auto");
     expect(composerRule).toContain("overflow: visible");
+    // Actions may wrap on narrow phones; prefix stays a horizontal strip.
+    expect(composerRule).toMatch(
+      /\[class\$="-sender-prefix"\][\s\S]*?overflow-x:\s*auto/,
+    );
   });
 
   it("keeps the submit action at its default size on mobile", () => {

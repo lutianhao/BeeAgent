@@ -603,11 +603,13 @@
       [class*="bubble-content"],
       [class*="bubble-list-item"] {
         max-width: 100% !important;
+        min-width: 0 !important;
       }
 
       [class*="bubble-start"] .x-markdown,
       [class*="bubble-assistant"] .x-markdown {
         max-width: 100%;
+        min-width: 0;
         overflow-wrap: anywhere;
         word-break: break-word;
       }
@@ -923,19 +925,28 @@
  * normal div children, so wrap long lines on the host side.
  */
 .chatMessagesArea :global {
+  [class*="bubble-content-wrapper"],
+  [class*="bubble-content"],
+  [class*="bubble-list-item"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   [class*="bubble-start"] [class*="markdown"],
-  [class*="bubble-assistant"] [class*="markdown"] {
+  [class*="bubble-assistant"] [class*="markdown"],
+  [class*="bubble-end"] [class*="markdown"],
+  [class*="bubble-user"] [class*="markdown"] {
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
-    word-break: normal;
+    word-break: break-word;
   }
 }
 
 /* Fix #6852: Preserve source newlines for the vendor Raw fallback and for
  * leaf text blocks produced by XMarkdown. Applying pre-wrap to the Markdown
  * root also renders inter-block whitespace and caused the #5596 regression.
- * Keep code blocks and tables bounded with their own horizontal scroll.
+ * Prefer wrapping over horizontal scroll so users do not drag a scrollbar.
  */
 .chatMessagesArea :global {
   [class*="bubble-start"] [class*="markdown"]:not(.x-markdown),
@@ -944,40 +955,44 @@
   [class*="bubble-assistant"] .x-markdown p {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    word-break: normal;
+    word-break: break-word;
   }
 
   /* Keep Markdown list structure compact while preserving paragraph breaks. */
   [class*="bubble-start"] .x-markdown li,
   [class*="bubble-assistant"] .x-markdown li {
     white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   [class*="bubble-start"] .x-markdown pre,
-  [class*="bubble-assistant"] .x-markdown pre {
+  [class*="bubble-assistant"] .x-markdown pre,
+  [class*="bubble-start"] .x-markdown code,
+  [class*="bubble-assistant"] .x-markdown code {
     max-width: 100%;
-    overflow-x: auto;
-    white-space: pre;
+    overflow-x: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
-  /* Wide tables: keep display:table so thead/tbody share column widths.
-   * Horizontal scroll lives on the markdown host (not display:block on table,
-   * which previously split header/body into two independently sized tables). */
+  /* Tables stay display:table (shared column widths) but wrap to the bubble
+   * width instead of growing max-content and forcing a horizontal scrollbar. */
   [class*="bubble-start"] .x-markdown,
   [class*="bubble-assistant"] .x-markdown {
-    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
     overflow-y: visible;
-    overscroll-behavior-x: contain;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
   }
 
   [class*="bubble-start"] .x-markdown table,
   [class*="bubble-assistant"] .x-markdown table {
     display: table;
-    width: max-content;
-    min-width: 100%;
-    max-width: none;
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
   }
 
@@ -986,6 +1001,8 @@
   [class*="bubble-assistant"] .x-markdown th,
   [class*="bubble-assistant"] .x-markdown td {
     white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 }
 /* End #6852 */
