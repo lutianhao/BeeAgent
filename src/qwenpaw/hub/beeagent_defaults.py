@@ -461,3 +461,14 @@ def inject_deepseek_env(environment: dict[str, str]) -> None:
         "QWENPAW_UPLOAD_MAX_FILES",
         os.environ.get("QWENPAW_UPLOAD_MAX_FILES", "10"),
     )
+    # Long tool-heavy sessions (50k–100k+ context) often need >30s TTFT on
+    # deepseek-flash; raise first-content/idle budgets so StreamIdleTimeout
+    # does not kill otherwise healthy streams.
+    environment.setdefault(
+        "QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT",
+        os.environ.get("QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT", "120"),
+    )
+    environment.setdefault(
+        "QWENPAW_LLM_STREAM_IDLE_TIMEOUT",
+        os.environ.get("QWENPAW_LLM_STREAM_IDLE_TIMEOUT", "120"),
+    )
