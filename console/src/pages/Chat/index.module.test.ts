@@ -47,11 +47,14 @@ describe("Chat message markdown layout styles", () => {
     expect(rule).toMatch(/overflow-x:\s*hidden/);
     expect(rule).toMatch(/max-width:\s*100%/);
     expect(rule).toMatch(/\.x-markdown[\s\S]*overflow-x:\s*hidden/);
+    // Must beat vendor `.x-markdown:not(...):not(...) table:not(pre)`.
+    expect(rule).toContain("x-md-disable-table");
+    expect(rule).toMatch(/table:not\(pre\)/);
     expect(rule).toMatch(
-      /\.x-markdown table[\s\S]*display:\s*table[\s\S]*width:\s*100%[\s\S]*table-layout:\s*fixed/,
+      /table:not\(pre\)[\s\S]*display:\s*table\s*!important[\s\S]*width:\s*100%\s*!important[\s\S]*table-layout:\s*fixed\s*!important/,
     );
-    expect(rule).not.toMatch(/\.x-markdown table[\s\S]*display:\s*block/);
-    expect(rule).not.toMatch(/\.x-markdown table[\s\S]*width:\s*max-content/);
+    expect(rule).toMatch(/overflow:\s*visible\s*!important/);
+    expect(rule).not.toMatch(/table[^{]*\{[^}]*width:\s*max-content/);
   });
 
   it("disables content-visibility placeholders that blur long chats", () => {

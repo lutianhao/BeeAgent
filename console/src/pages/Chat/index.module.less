@@ -978,7 +978,10 @@
   }
 
   /* Tables stay display:table (shared column widths) but wrap to the bubble
-   * width instead of growing max-content and forcing a horizontal scrollbar. */
+   * width instead of growing max-content and forcing a horizontal scrollbar.
+   * Match @ant-design/x-markdown's high-specificity table:not(pre) rule —
+   * that vendor stylesheet sets width:max-content + overflow:auto and wins
+   * over a plain `.x-markdown table` selector. */
   [class*="bubble-start"] .x-markdown,
   [class*="bubble-assistant"] .x-markdown {
     max-width: 100%;
@@ -987,20 +990,39 @@
     overflow-y: visible;
   }
 
+  [class*="bubble-start"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-table)
+    table:not(pre),
+  [class*="bubble-assistant"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-table)
+    table:not(pre),
   [class*="bubble-start"] .x-markdown table,
   [class*="bubble-assistant"] .x-markdown table {
-    display: table;
-    width: 100%;
-    max-width: 100%;
-    table-layout: fixed;
+    display: table !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
     border-collapse: collapse;
+    overflow: visible !important;
   }
 
   [class*="bubble-start"] .x-markdown th,
   [class*="bubble-start"] .x-markdown td,
   [class*="bubble-assistant"] .x-markdown th,
-  [class*="bubble-assistant"] .x-markdown td {
-    white-space: normal;
+  [class*="bubble-assistant"] .x-markdown td,
+  [class*="bubble-start"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-th)
+    th,
+  [class*="bubble-start"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-td)
+    td,
+  [class*="bubble-assistant"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-th)
+    th,
+  [class*="bubble-assistant"]
+    .x-markdown:not(.x-md-disable-all):not(.x-md-disable-td)
+    td {
+    white-space: normal !important;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
