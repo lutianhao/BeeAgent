@@ -172,5 +172,9 @@ docs/
 docs/reviews/
 tmp/
 
+# Keep BeeAgent host overlay docs tracked (otherwise root `docs/` hides them)
+!local/docs/
+!local/docs/**
+
 # Local Harness acceptance reports and raw measurements
 /docs/research/harness-*

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="复用现有服务器、数据库和 Redis，面向峰值 10 个并发任务的两套阿里云 Agent 沙箱接入方案。">
+  <title>Agent 服务接入方案｜峰值 10 个并发任务</title>
+  <style>
+    :root{color-scheme:light;--bg:#edf2f6;--paper:#fff;--ink:#172b3a;--muted:#435966;--accent:#075761;--tint:#eaf5f4;--rule:#d3dfe6}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+    main{width:min(100%,1080px);margin:auto;padding:28px 22px 44px}
+    header,.panel,.option{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:22px 24px;min-width:0}
+    header{border-top:5px solid var(--accent);padding:28px 30px}
+    section{margin-top:16px}
+    h1,h2,h3,p{margin:0}
+    h1{font-size:clamp(27px,5vw,41px);line-height:1.2;margin-bottom:12px}
+    h2{font-size:21px;line-height:1.35;margin-bottom:11px}
+    h3{font-size:19px;line-height:1.35;margin-bottom:9px}
+    .label{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.07em;margin-bottom:7px}
+    .facts{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0 9px;padding:0;list-style:none}
+    .facts li{margin:0;padding:4px 11px;border-radius:999px;background:var(--tint);color:var(--accent);font-size:14px;font-weight:700}
+    .note{color:var(--muted);font-size:14px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .option{margin:0;border-top:3px solid var(--accent)}
+    .option ul,.checks{padding-left:1.25em;margin:9px 0 0}
+    li+li{margin-top:6px}
+    table{width:100%;border-collapse:collapse;font-size:15px}
+    td,th{text-align:left;vertical-align:top;padding:8px 9px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+    thead th{color:var(--accent);background:var(--tint)}
+    tbody th{width:25%}
+    tbody tr:last-child>*{border-bottom:0}
+    .flow{margin:11px 0 0;padding:9px 12px;background:var(--tint);color:var(--accent);border-radius:6px;font-size:14px;font-weight:700}
+    .closing{background:var(--tint)}
+    .closing p+p{margin-top:7px}
+    @media(max-width:650px){main{padding:12px 12px 26px}header,.panel,.option{padding:16px}.grid{grid-template-columns:1fr}td,th{padding:7px 5px}table{font-size:14px}}
+    @media print{@page{size:A4;margin:12mm}main{width:auto;padding:0}body{background:var(--paper);font-size:10.5pt}header,.panel,.option{padding:12px;border-radius:0}header,.option,tr{break-inside:avoid}h2,h3{break-after:avoid}section{margin-top:10px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="label">阿里云 · 客户技术选型</p>
+      <h1>Agent 服务接入方案</h1>
+      <p><strong>复用现有服务器、数据库和 Redis，两套方案只替换远端沙箱。</strong> 不需要桌面或 App 时选 FC；必须操作桌面或 App 时选无影 AgentBay。</p>
+      <ul class="facts" aria-label="现有资源和设计目标">
+        <li>4 核 CPU</li><li>8 GB 内存</li><li>2 Mbps 公网带宽</li><li>峰值 10 个并发运行任务</li>
+      </ul>
+      <p class="note">按已有可用数据库和 Redis 规划，默认不新增 RDS 或 Tair。服务器所在云平台、地域及私网连通情况待确认。</p>
+    </header>
+
+    <section class="panel" aria-labelledby="modules">
+      <h2 id="modules">一、需要接入的模块</h2>
+      <table>
+        <thead><tr><th scope="col">模块</th><th scope="col">接入方式</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Agent 服务与调度</th><td>复用现有服务器。接收请求、调用模型、调度沙箱；提交后立即返回任务 ID，结果异步查询。任务运行上限设为 10，超过上限进入有界队列。</td></tr>
+          <tr><th scope="row">数据库</th><td>接入现有数据库，记录任务状态、重试记录和结果索引。使用独立应用账号，核对所需权限和连接池容量。</td></tr>
+          <tr><th scope="row">Redis</th><td>接入现有 Redis，处理限流、去重和短期状态。用独立键前缀，避免与原业务冲突；最终任务状态以数据库为准。</td></tr>
+          <tr><th scope="row">远端沙箱</th><td>方案一接 FC 沙箱函数；方案二接无影 AgentBay。沙箱只执行任务，不直连数据库或 Redis。</td></tr>
+          <tr><th scope="row">文件存储（按需）</th><td>有报表、截图或录像时接 OSS，使用短时授权直传、直下，避免大文件经现有服务器中转。</td></tr>
+        </tbody>
+      </table>
+      <p class="flow">业务请求 → Agent 提交任务并返回 ID → 调度到远端沙箱 → Agent 更新数据库 → 客户端查询结果</p>
+    </section>
+
+    <section aria-labelledby="plans">
+      <h2 id="plans">二、两套远端沙箱方案</h2>
+      <div class="grid">
+        <section class="option" aria-labelledby="plan-a">
+          <p class="label">方案一 · 不需要桌面或 App</p>
+          <h3 id="plan-a">函数计算 FC 沙箱函数</h3>
+          <p><strong>适用：</strong>跑 Python、处理表格、生成报表，或浏览器网页操作。可以通过网页完成的任务，不必为此接入 Windows 桌面。</p>
+          <ul>
+            <li><strong>接入：</strong>只跑代码用代码沙箱；需要操作网页则选浏览器沙箱。纯授权 API 调用不必启动沙箱。</li>
+            <li><strong>并发：</strong>按一个需隔离的任务占一个沙箱会话规划。若峰值 10 个任务都需要沙箱，验收时验证能同时运行 10 个会话；预留量按实测启动时延决定，不默认预留 10 个。</li>
+            <li><strong>先验证：</strong>用真实样例跑通依赖、输入文件和结果回传，检查超时后能否释放会话。</li>
+          </ul>
+        </section>
+        <section class="option" aria-labelledby="plan-b">
+          <p class="label">方案二 · 需要桌面或 App</p>
+          <h3 id="plan-b">无影 AgentBay</h3>
+          <p><strong>适用：</strong>必须点击 Windows 桌面客户端、桌面版 Office、ERP 软件，或操作手机 App。</p>
+          <ul>
+            <li><strong>接入：</strong>桌面任务选 Windows 环境，App 任务选匹配的移动端环境；先验证目标软件、设备要求及授权登录。</li>
+            <li><strong>并发：</strong>按一个并行任务占一个独立会话，核对目标环境和账号可用配额。混跑时按真实任务比例分配 Windows 和移动端会话，运行中的任务合计目标为 10 个。</li>
+            <li><strong>先验证：</strong>用客户软件走完启动、登录、操作、导出。确认许可证、平台授权和多会话登录限制；遇到人工验证则转人工处理。</li>
+          </ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="visibility">
+      <h2 id="visibility">三、沙箱执行过程可视化</h2>
+      <p><strong>两套方案都可在业务页面展示任务进度；能否实时看到操作画面，取决于沙箱类型和接入方式。</strong></p>
+      <table style="margin-top:10px">
+        <thead><tr><th scope="col">执行场景</th><th scope="col">客户可以看到什么</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">FC 代码沙箱</th><td>纯代码任务没有桌面画面。由 Agent 服务采集步骤、运行日志、报错和结果，并在任务详情页展示时间线和产物。</td></tr>
+          <tr><th scope="row">FC 浏览器沙箱</th><td>支持实时流的浏览器模板可通过 noVNC 观看页面操作，也可保存关键步骤截图。部署前核对所选模板和地域是否支持实时查看。</td></tr>
+          <tr><th scope="row">无影 AgentBay</th><td>Windows 和 Android 环境支持屏幕截图及会话访问；若要在客户业务页面实时旁观、人工接管或事后回放，应按目标镜像和账号权益分别验证。支持截图不等于支持录屏回放。</td></tr>
+        </tbody>
+      </table>
+      <ul class="checks">
+        <li><strong>10 个任务、2 Mbps：</strong>默认显示全部任务状态，进入单个任务详情时才按需查看画面。不让 10 路画面常开并经现有服务器转发；优先使用带鉴权的云端查看入口，确需由现有服务器代理时先实测出口负载。</li>
+        <li><strong>观看与接管分开授权：</strong>默认只读观看，人工接管单独授权；截图或录像如需留档，先明确敏感信息处理和保留期限。</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="acceptance">
+      <h2 id="acceptance">四、上线前怎么验收</h2>
+      <ol class="checks">
+        <li><strong>先确认连通。</strong> DB 和 Redis 不对公网开放；能走同 VPC 则优先走内网，不在同一网络则先确认私网互通。沙箱只拿当前任务所需数据，不下发数据库密码或长期密钥。</li>
+        <li><strong>用真实任务逐级压测。</strong> 先验证 1 个，再升到 3 个、10 个同时运行。记录任务成功率、排队与启动时延、CPU/内存、数据库连接数和公网出口峰值；“能提交 10 个”不等于“能同时运行 10 个”。</li>
+        <li><strong>验证超限和故障。</strong> 第 11 个任务应排队；任务超时或会话断开后应释放名额、记录状态，重试不应重复写入业务结果。</li>
+        <li><strong>用实测决定带宽。</strong> 保留 2 Mbps 作为试跑配置。在 10 个任务运行时，验证单个任务按需打开画面，并记录公网出口峰值。若文件改走 OSS 后，API 或代理流量仍使出口持续接近上限，再升级带宽。生产若不能接受单机故障，还需单独评估冗余。</li>
+      </ol>
+    </section>
+
+    <section class="panel closing" aria-labelledby="decision">
+      <h2 id="decision">五、采购建议</h2>
+      <p><strong>先不新购服务器、数据库或 Redis。</strong> 优先用现有资源跑通一条真实任务，再验证 10 并发。新增费用先看所选沙箱的会话时长与配额，OSS 仅在需要保存文件时启用。</p>
+      <p class="note">下单前确认现有服务器所在云平台与地域、目标沙箱可用地域和账号配额；如需桌面或 App，再确认具体软件名称、平台和并发登录规则。</p>
+    </section>
+  </main>
+</body>
+</html>
