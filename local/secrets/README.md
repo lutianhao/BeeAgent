@@ -1,6 +1,7 @@
-# Secrets（本机配置，勿提交真实密钥）
+# Secrets（本机配置）
 
-本目录是 BeeAgent 布局下的**真实密钥位置**（已 gitignore）。
+本目录是 BeeAgent 布局下的**真实密钥位置**。  
+当前 `beeagent` 私有分支会跟踪这些文件，便于 `git pull` 后直接启动；**不要把含密钥的分支公开发布**。
 
 ```bash
 # 从 QwenPaw 侧 example 复制（若尚未创建）
