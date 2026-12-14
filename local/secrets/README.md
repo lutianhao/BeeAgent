@@ -1,7 +1,9 @@
 # Secrets（本机配置）
 
 本目录是 BeeAgent 布局下的**真实密钥位置**。  
-当前 `beeagent` 私有分支会跟踪这些文件，便于 `git pull` 后直接启动；**不要把含密钥的分支公开发布**。
+当前 `beeagent` 私有分支会跟踪多数密钥，便于 `git pull` 后直接启动；**不要把含密钥的分支公开发布**。
+
+说明：`deepseek.env` 会被 GitHub Push Protection 拦截，默认不入库；需要时在本机保留，或在 GitHub 对该密钥点「Allow secret」后再单独提交。
 
 ```bash
 # 从 QwenPaw 侧 example 复制（若尚未创建）
