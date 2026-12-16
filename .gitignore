@@ -179,3 +179,7 @@ tmp/
 
 # Local Harness acceptance reports and raw measurements
 /docs/research/harness-*
+
+# local real secrets (never commit)
+local/secrets/*.env
+!local/secrets/*.env.example

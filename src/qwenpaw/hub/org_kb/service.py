@@ -57,8 +57,49 @@ class OrgKbService:
         self.database_path = Path(database_path)
         self.files_dir = self.database_path.parent / "org_kb"
         self.files_dir.mkdir(parents=True, exist_ok=True)
+        self._content = None
         with self._connect() as connection:
             store.ensure_org_kb_schema(connection)
+
+    def _content_store(self):
+        if self._content is None:
+            from ..content_store import HubContentStore
+
+            self._content = HubContentStore(self.database_path)
+        return self._content
+
+    def _persist_kb_file(self, rel_path: str, data: bytes) -> Path:
+        dest = self.files_dir / rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        from ..content_store import KIND_ORG_KB
+
+        self._content_store().put_quiet(
+            kind=KIND_ORG_KB,
+            scope_id="",
+            rel_path=rel_path,
+            data=data,
+        )
+        return dest
+
+    def _ensure_kb_file_local(self, rel_path: str) -> Path:
+        path = self.files_dir / rel_path
+        if path.is_file() or not rel_path:
+            return path
+        from ..content_store import KIND_ORG_KB, content_store_enabled
+
+        if not content_store_enabled():
+            return path
+        try:
+            self._content_store().materialize(
+                kind=KIND_ORG_KB,
+                scope_id="",
+                rel_path=rel_path,
+                dest=path,
+            )
+        except Exception:
+            pass
+        return path
 
     def _connect(self) -> sqlite3.Connection:
         return connect_hub_database(self.database_path)
@@ -220,7 +261,7 @@ class OrgKbService:
                     "text": None,
                 }
                 rel = str(doc.get("rel_path") or "")
-                src = self.files_dir / rel if rel else None
+                src = self._ensure_kb_file_local(rel) if rel else None
                 safe_name = Path(doc.get("filename") or "doc.bin").name
                 stem = f"{doc['doc_id'][:12]}_{safe_name}"
                 if src is not None and src.is_file():
@@ -377,9 +418,7 @@ class OrgKbService:
         safe_name = Path(filename or "upload.txt").name
         doc_id = uuid.uuid4().hex
         rel_path = f"{kb_id}/{doc_id}_{safe_name}"
-        dest = self.files_dir / rel_path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
+        dest = self._persist_kb_file(rel_path, data)
 
         content_type = _guess_content_type(safe_name)
         display_title = (title or Path(safe_name).stem or safe_name).strip()
@@ -465,12 +504,24 @@ class OrgKbService:
             if doc is None:
                 raise KeyError("文档不存在")
             store.soft_delete_doc(connection, doc_id)
-        path = self.files_dir / str(doc.get("rel_path") or "")
+        rel = str(doc.get("rel_path") or "")
+        path = self.files_dir / rel
         if path.is_file():
             try:
                 path.unlink()
             except OSError as exc:
                 logger.warning("failed to remove kb file %s: %s", path, exc)
+        if rel:
+            try:
+                from ..content_store import KIND_ORG_KB
+
+                self._content_store().delete(
+                    kind=KIND_ORG_KB,
+                    scope_id="",
+                    rel_path=rel,
+                )
+            except Exception:
+                pass
 
     def search(
         self,

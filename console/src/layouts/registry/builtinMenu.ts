@@ -300,6 +300,15 @@ export const BUILTIN_MENU: MenuItem[] = [
     order: 70,
   },
   {
+    id: "core.changelog",
+    location: "primary.settings",
+    parentId: "core.settings-group",
+    label: navLabel("nav.changelog", "更新日志"),
+    icon: SparkDataLine,
+    route: "core.changelog",
+    order: 72,
+  },
+  {
     id: "core.backups",
     location: "primary.settings",
     parentId: "core.settings-group",

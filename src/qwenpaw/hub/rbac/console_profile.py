@@ -25,6 +25,7 @@ _MEMBER_NAV_ALLOW: frozenset[str] = frozenset(
         "core.settings-group",
         "core.models",
         "core.token-usage",
+        "core.changelog",
     },
 )
 
@@ -110,6 +111,12 @@ def build_console_profile(
         nav_mode = "member"
         nav_show = sorted(_MEMBER_NAV_ALLOW - set(nav_hide))
 
+    from ..authz.policy import skill_source_org_ids
+
+    skill_source_access = bool(
+        is_admin or (set(org_ids) & set(skill_source_org_ids())),
+    )
+
     features = {
         "org_skill_publish": can_publish,
         "org_skill_manage": can_manage,
@@ -121,6 +128,8 @@ def build_console_profile(
         "advanced_workspace": is_admin or can_manage,
         "platform_visibility": is_admin,
         "restricted_customer": is_restricted_customer,
+        # Download / inspect skill package internals (huiyin ∪ Hub admin).
+        "skill_source_access": skill_source_access,
     }
 
     return {

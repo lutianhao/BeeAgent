@@ -88,8 +88,49 @@ class OrgSkillsService:
         self.database_path = Path(database_path)
         self.bundles_dir = self.database_path.parent / "org_skills"
         self.bundles_dir.mkdir(parents=True, exist_ok=True)
+        self._content = None
         with self._connect() as connection:
             store.ensure_org_skills_schema(connection)
+
+    def _content_store(self):
+        if self._content is None:
+            from ..content_store import HubContentStore
+
+            self._content = HubContentStore(self.database_path)
+        return self._content
+
+    def _persist_bundle(self, skill_id: str, bundle_bytes: bytes) -> Path:
+        path = self.bundle_path(skill_id)
+        path.write_bytes(bundle_bytes)
+        from ..content_store import KIND_ORG_SKILL
+
+        self._content_store().put_quiet(
+            kind=KIND_ORG_SKILL,
+            scope_id="",
+            rel_path=path.name,
+            data=bundle_bytes,
+            content_type="application/zip",
+        )
+        return path
+
+    def _ensure_bundle_local(self, skill_id: str) -> Path:
+        path = self.bundle_path(skill_id)
+        if path.is_file():
+            return path
+        from ..content_store import KIND_ORG_SKILL, content_store_enabled
+
+        if not content_store_enabled():
+            return path
+        try:
+            self._content_store().materialize(
+                kind=KIND_ORG_SKILL,
+                scope_id="",
+                rel_path=path.name,
+                dest=path,
+            )
+        except Exception:
+            pass
+        return path
 
     def _connect(self) -> sqlite3.Connection:
         return connect_hub_database(self.database_path)
@@ -560,6 +601,16 @@ class OrgSkillsService:
                         sid,
                         exc,
                     )
+            try:
+                from ..content_store import KIND_ORG_SKILL
+
+                self._content_store().delete(
+                    kind=KIND_ORG_SKILL,
+                    scope_id="",
+                    rel_path=f"{sid}.zip",
+                )
+            except Exception:
+                pass
         return purged
 
     def install_for_user(
@@ -835,8 +886,7 @@ class OrgSkillsService:
                         version_text,
                         default="1.0.0",
                     )
-                    path = self.bundle_path(skill_id)
-                    path.write_bytes(bundle_bytes)
+                    path = self._persist_bundle(skill_id, bundle_bytes)
                     try:
                         created = store.create_skill(
                             connection,
@@ -881,8 +931,7 @@ class OrgSkillsService:
                 resolved_version = bump_patch_version(previous)
 
             skill_id = str(existing["skill_id"])
-            path = self.bundle_path(skill_id)
-            path.write_bytes(bundle_bytes)
+            path = self._persist_bundle(skill_id, bundle_bytes)
             # Keep previous changelog when republish leaves the field blank.
             next_changelog = changelog or str(existing.get("changelog") or "")
             updated = store.update_skill(
@@ -1095,7 +1144,7 @@ class OrgSkillsService:
         """Return a temp skill directory (parent is temp root; caller cleans)."""
         name = skill["name"]
         skill_id = str(skill["skill_id"])
-        bundle = self.bundle_path(skill_id)
+        bundle = self._ensure_bundle_local(skill_id)
         tmp_root = Path(tempfile.mkdtemp(prefix="qwenpaw_org_skill_install_"))
         skill_dir = tmp_root / name
         if bundle.is_file():

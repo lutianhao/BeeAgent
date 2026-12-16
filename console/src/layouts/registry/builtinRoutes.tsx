@@ -49,6 +49,7 @@ const OffloadPolicyPage = lazyImportWithRetry(
 const CommunityPage = lazyImportWithRetry("../../pages/Settings/Community");
 const SecurityPage = lazyImportWithRetry("../../pages/Settings/Security");
 const TokenUsagePage = lazyImportWithRetry("../../pages/Settings/TokenUsage");
+const ChangelogPage = lazyImportWithRetry("../../pages/Changelog");
 const AgentStatsPage = lazyImportWithRetry("../../pages/Settings/AgentStats");
 const VoiceTranscriptionPage = lazyImportWithRetry(
   "../../pages/Settings/VoiceTranscription",
@@ -315,6 +316,19 @@ export const BUILTIN_ROUTES: Route[] = [
     meta: routeMeta(
       "nav.tokenUsage",
       "Token Usage",
+      "settings",
+      "global",
+      "standard",
+      "settings",
+    ),
+  },
+  {
+    id: "core.changelog",
+    path: "/changelog",
+    component: ChangelogPage,
+    meta: routeMeta(
+      "nav.changelog",
+      "更新日志",
       "settings",
       "global",
       "standard",

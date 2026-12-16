@@ -21,6 +21,7 @@ def test_member_hides_kb_without_perm():
     assert profile["features"]["org_kb_use"] is False
     assert profile["features"]["platform_visibility"] is False
     assert profile["features"]["restricted_customer"] is True
+    assert profile["features"]["skill_source_access"] is False
 
 
 def test_member_keeps_workspace_with_tool_wildcard():
@@ -41,6 +42,7 @@ def test_member_keeps_workspace_with_tool_wildcard():
     assert "core.workspace-group" not in profile["nav"]["hide"]
     assert "core.workspace-group" in (profile["nav"]["show"] or [])
     assert profile["features"]["restricted_customer"] is False
+    assert profile["features"]["skill_source_access"] is True
 
 
 def test_org_admin_operator_mode():
@@ -62,6 +64,7 @@ def test_org_admin_operator_mode():
     assert profile["features"]["org_governance"] is True
     assert profile["features"]["org_kb_use"] is True
     assert "core.knowledge-base" not in profile["nav"]["hide"]
+    assert profile["features"]["skill_source_access"] is True
 
 
 def test_hub_admin_shows_all():
@@ -78,3 +81,4 @@ def test_hub_admin_shows_all():
     assert profile["nav"]["show"] is None
     assert profile["features"]["hub_governance"] is True
     assert profile["features"]["platform_visibility"] is True
+    assert profile["features"]["skill_source_access"] is True

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Stable SQLite schema and extension storage for QwenPaw Hub."""
+"""Stable Hub schema and extension storage (SQLite or RDS MySQL)."""
 
 from __future__ import annotations
 
@@ -12,14 +12,25 @@ from types import TracebackType
 from typing import Any, Literal
 
 from .config_migration import migrate_hub_settings
-from .rbac.store import ensure_rbac_schema
+from .store_driver import is_mysql, resolve_store_driver
 
 _SCHEMA_GENERATION = "hub-v1"
 _JSON_DEFAULT = '{"schema_version":1}'
 
+_MYSQL_REQUIRED_TABLES = (
+    "hub_schema",
+    "hub_users",
+    "hub_tenants",
+    "runtimes",
+    "hub_settings",
+    "hub_rbac_roles",
+)
+
 
 class _HubConnection(sqlite3.Connection):
     """Close the database handle after committing or rolling back."""
+
+    hub_driver = "sqlite"
 
     def __exit__(
         self,
@@ -38,8 +49,13 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def connect_hub_database(database_path: Path) -> sqlite3.Connection:
-    """Open a consistently configured Hub database connection."""
+def connect_hub_database(database_path: Path) -> Any:
+    """Open Hub DB: RDS MySQL when store.driver=mysql, else local SQLite."""
+    if is_mysql():
+        from .mysql_compat import HubMysqlConnection
+
+        return HubMysqlConnection()
+
     connection = sqlite3.connect(
         database_path,
         timeout=5,
@@ -57,8 +73,45 @@ def connect_hub_database(database_path: Path) -> sqlite3.Connection:
             connection.close()
 
 
+def _initialize_hub_mysql() -> None:
+    """Validate RDS schema (applied by rds_migrate_control); do not run SQLite DDL."""
+    from .mysql_compat import HubMysqlConnection
+
+    with HubMysqlConnection() as connection:
+        missing: list[str] = []
+        for table in _MYSQL_REQUIRED_TABLES:
+            row = connection.execute(
+                "SELECT 1 AS ok FROM information_schema.TABLES "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+                (table,),
+            ).fetchone()
+            if row is None:
+                missing.append(table)
+        if missing:
+            raise RuntimeError(
+                "RDS MySQL missing tables "
+                f"{missing}; run: ./local/scripts/manage.sh rds-migrate"
+            )
+        connection.execute(
+            "INSERT OR IGNORE INTO hub_schema(`key`, value) VALUES (?, ?)",
+            ("schema_generation", _SCHEMA_GENERATION),
+        )
+        connection.execute(
+            "INSERT OR IGNORE INTO hub_schema(`key`, value) VALUES (?, ?)",
+            ("store_driver", "mysql"),
+        )
+    logging.getLogger(__name__).info(
+        "Hub control plane using RDS MySQL (driver=%s)",
+        resolve_store_driver(),
+    )
+
+
 def initialize_hub_database(database_path: Path) -> None:
-    """Create and validate the unpublished Hub schema generation."""
+    """Create and validate Hub schema (SQLite) or verify RDS (MySQL)."""
+    if is_mysql():
+        _initialize_hub_mysql()
+        return
+
     database_path.parent.mkdir(parents=True, exist_ok=True)
     with connect_hub_database(database_path) as connection:
         connection.execute("PRAGMA journal_mode = WAL")
@@ -91,6 +144,8 @@ def initialize_hub_database(database_path: Path) -> None:
         _validate_schema(connection)
     # RBAC tables/seed after the Hub transaction commits (executescript
     # cannot nest inside BEGIN IMMEDIATE).
+    from .rbac.store import ensure_rbac_schema
+
     with connect_hub_database(database_path) as connection:
         ensure_rbac_schema(connection)
     with connect_hub_database(database_path) as connection:

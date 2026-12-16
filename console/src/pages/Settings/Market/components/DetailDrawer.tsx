@@ -86,6 +86,9 @@ const HIDDEN_STAT_KEYS = new Set([
   "cap_list_to_org",
   "cap_make_personal",
   "cap_restore",
+  "cap_inspect_source",
+  "cap_set_platform_visibility",
+  "cap_mark_org_official",
 ]);
 
 function formatStatValue(key: string, value: string | number): string {
@@ -159,18 +162,20 @@ export const DetailDrawer = memo(function DetailDrawer({
   const canMarkOrgOfficial =
     Number(item?.stats?.cap_mark_org_official || 0) === 1 || canManage;
   const listingKind = String(item?.stats?.listing_kind || "org");
-  const redactPlatformOfficialSource =
-    (listingKind === "platform_official" || listingKind === "platform") &&
-    !canManage &&
-    !canSetPlatform;
+  const canInspectSource =
+    Number(item?.stats?.cap_inspect_source || 0) === 1;
+  const canInstallSkill =
+    Number(item?.stats?.cap_install || 0) === 1 ||
+    Number(item?.stats?.cap_upgrade || 0) === 1;
+  const redactSkillSource = isOrg && !canInspectSource;
 
   useEffect(() => {
-    if (!item || !isBeeagentOrgSource(item.source) || redactPlatformOfficialSource) {
+    if (!item || !isBeeagentOrgSource(item.source) || redactSkillSource) {
       setFiles([]);
       setFilesError(
-        redactPlatformOfficialSource
+        redactSkillSource
           ? t("market.detail.officialSourceHidden", {
-              defaultValue: "平台官方技能源码仅对运营可见",
+              defaultValue: "技能源码仅对汇银组织与管理员可见",
             })
           : "",
       );
@@ -202,7 +207,7 @@ export const DetailDrawer = memo(function DetailDrawer({
     return () => {
       cancelled = true;
     };
-  }, [canManage, canSetPlatform, item, redactPlatformOfficialSource, t]);
+  }, [item, redactSkillSource, t]);
 
   const patchOps = async (body: {
     category?: string;
@@ -413,7 +418,18 @@ export const DetailDrawer = memo(function DetailDrawer({
                 {t("market.uninstall")}
               </Button>
             ) : (
-              <Button type="primary" onClick={onInstall}>
+              <Button
+                type="primary"
+                onClick={onInstall}
+                disabled={isOrg && !canInstallSkill}
+                title={
+                  isOrg && !canInstallSkill
+                    ? t("market.detail.installDenied", {
+                        defaultValue: "仅汇银组织成员或管理员可下载技能",
+                      })
+                    : undefined
+                }
+              >
                 {primaryLabel}
               </Button>
             )}

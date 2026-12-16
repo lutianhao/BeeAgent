@@ -98,6 +98,10 @@ class ProcessIsolator(ABC):
 
 def _ensure_sqlite_wal_sidecars(database_path: Path) -> None:
     """Create WAL/SHM sidecars so bubblewrap can bind them for shared writes."""
+    from .store_driver import is_mysql
+
+    if is_mysql():
+        return
     try:
         connection = sqlite3.connect(str(database_path), timeout=5)
         try:

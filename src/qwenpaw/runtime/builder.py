@@ -620,6 +620,14 @@ class AgentBuilder:
 
         ctx_extras = getattr(ctx, "extras", {}) or {}
         preloaded_skills = ctx_extras.pop("preloaded_skills", ())
+        skill_source_access = ctx_extras.get("skill_source_access")
+        if skill_source_access is None:
+            try:
+                from ..hub.authz.policy import resolve_hub_skill_source_access
+
+                skill_source_access = resolve_hub_skill_source_access()
+            except Exception:  # pylint: disable=broad-exception-caught
+                skill_source_access = None
         prompt_ctx = SimpleNamespace(
             workspace_dir=workspace_dir,
             agent_id=getattr(ctx, "agent_id", None),
@@ -630,6 +638,7 @@ class AgentBuilder:
                 "agent_config": agent_config,
                 "driver_prompt_hints": self._get_driver_prompt_hints(ctx),
                 "preloaded_skills": preloaded_skills,
+                "skill_source_access": skill_source_access,
             },
         )
 

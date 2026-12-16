@@ -107,6 +107,7 @@ from .org_kb import OrgKbService, org_kb_router
 from .org_skills import OrgSkillsService, org_skills_router
 from .organizations import organizations_router
 from .skill_grants import SkillGrantsService, skill_grants_router
+from .changelogs import ChangelogsService, changelogs_router
 from . import websocket_proxy
 
 # HTTP semantics for each structured invitation rejection reason. The
@@ -195,6 +196,9 @@ def create_hub_app(  # pylint: disable=too-many-statements
     skill_grants_service = SkillGrantsService(
         runtime_service.registry.database_path,
     )
+    changelogs_service = ChangelogsService(
+        runtime_service.registry.database_path,
+    )
     org_skills_service = OrgSkillsService(
         runtime_service.registry.database_path,
     )
@@ -203,6 +207,8 @@ def create_hub_app(  # pylint: disable=too-many-statements
     )
     org_kb_service.ensure_default_libraries(created_by="system")
     rbac_service.ensure_schema()
+    skill_grants_service.ensure_schema()
+    changelogs_service.ensure_schema()
     model_gateway = ModelGateway(
         model_catalog,
         model_budgets,
@@ -650,6 +656,13 @@ def create_hub_app(  # pylint: disable=too-many-statements
             skill_grants_service,
             require_admin,
             require_rbac_manage=_require_rbac_manage_for_grants,
+        ),
+    )
+    app.include_router(
+        changelogs_router(
+            changelogs_service,
+            require_user,
+            require_admin,
         ),
     )
     app.include_router(
@@ -2079,6 +2092,7 @@ def run_hub_app(
     hub_config = HubConfigStore(
         root_dir / "control.db",
     ).resolve(config_path, available_provisioners={"local", "docker"})
+    hub_config.assert_store_ready()
     if public_bind:
         database_path = root_dir / "control.db"
         credential_vault = TenantCredentialVault(

@@ -169,6 +169,71 @@ def test_admin_break_glass():
         skill_org_id="taizhou-bank",
     )
     assert admin.can_set_platform_visibility()
+    assert admin.can_access_skill_source()
+
+
+def test_skill_source_constraint_prompt_languages():
+    from qwenpaw.hub.authz.policy import skill_source_constraint_prompt
+
+    zh = skill_source_constraint_prompt(language="zh")
+    en = skill_source_constraint_prompt(language="en")
+    assert "技能源码" in zh
+    assert "Skill source" in en
+
+
+def test_resolve_hub_skill_source_access_non_hub_is_none(monkeypatch):
+    from qwenpaw.hub.authz.policy import resolve_hub_skill_source_access
+
+    monkeypatch.delenv("QWENPAW_RUNTIME_MODE", raising=False)
+    assert resolve_hub_skill_source_access() is None
+
+
+def test_resolve_hub_skill_source_access_fail_closed(monkeypatch):
+    from qwenpaw.hub.authz.policy import resolve_hub_skill_source_access
+
+    monkeypatch.setenv("QWENPAW_RUNTIME_MODE", "hub")
+    monkeypatch.delenv("QWENPAW_HUB_USER_ID", raising=False)
+    monkeypatch.delenv("QWENPAW_HUB_CONTROL_DB", raising=False)
+    assert resolve_hub_skill_source_access() is False
+
+
+def test_skill_source_access_huiyin_or_admin_only():
+    huiyin = _ctx("u1", "chat:use", org_ids=["huiyin"])
+    bank = _ctx("u2", "chat:use", org_ids=["taizhou-bank"])
+    admin = _ctx("admin", admin=True)
+    assert huiyin.can_access_skill_source()
+    assert not bank.can_access_skill_source()
+    assert admin.can_access_skill_source()
+
+    caps_bank = org_skill_capabilities(
+        bank,
+        owner_user_id="other",
+        visibility="platform",
+        listing_kind="platform_official",
+    )
+    assert caps_bank["can_install"] is False
+    assert caps_bank["can_inspect_source"] is False
+
+    caps_huiyin = org_skill_capabilities(
+        huiyin,
+        owner_user_id="other",
+        visibility="platform",
+        listing_kind="platform_official",
+    )
+    assert caps_huiyin["can_install"] is True
+    assert caps_huiyin["can_inspect_source"] is True
+
+    # Non-huiyin owner still cannot download or inspect source.
+    owner_bank = _ctx("owner", "org_skill:publish", org_ids=["taizhou-bank"])
+    caps_owner = org_skill_capabilities(
+        owner_bank,
+        owner_user_id="owner",
+        visibility="org",
+        listing_kind="org",
+        skill_org_id="taizhou-bank",
+    )
+    assert caps_owner["can_inspect_source"] is False
+    assert caps_owner["can_install"] is False
 
 
 def test_platform_visibility_admin_only():

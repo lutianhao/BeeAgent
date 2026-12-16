@@ -160,6 +160,7 @@ export function orgSkillToMarketResult(skill: HubOrgSkill): MarketResult {
     stats.cap_restore = flag(caps.can_restore);
     stats.cap_set_platform_visibility = flag(caps.can_set_platform_visibility);
     stats.cap_mark_org_official = flag(caps.can_mark_org_official);
+    stats.cap_inspect_source = flag(caps.can_inspect_source);
   }
   return {
     source: BEEAGENT_ORG_PROVIDER_KEY,

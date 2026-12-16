@@ -106,11 +106,46 @@ python3 local/scripts/rds_proxy.py dump-schema -o /tmp/beeagent_hub_schema.sql
 
 ---
 
-## 5. 测通后我这边下一步
+## 5. 线上 RDS + 云侧自动备份（已落地）
 
-1. 用 proxy 确认 `ping` / `ensure-db` 成功。  
-2. 出 MySQL DDL（对照 `control.db` 表结构）。  
-3. 再改 Hub 仓储抽象（`sqlite|mysql`），**不会**在未验收前切生产。
+| 层 | 做法 |
+|----|------|
+| **实时控制面** | Hub `store.driver: mysql`，直连广州 RDS `beeagent_hub`（`local/secrets/rds.env`） |
+| **会话 / 技能包 / KB 原文 / 工作区文件** | RDS 表 `hub_fs_objects`（双写：本机文件 + 云库）；`rds-sync-content` 可回灌 |
+| **备份** | 用 **RDS 控制台/API 自动备份 + 日志备份（PITR）**，不要依赖本机 mysqldump cron |
+| **本机 dump** | 仅应急导出：`rds-dump`（已从默认 cron 移除） |
+
+```bash
+cd /opt/beeagent
+
+./local/scripts/manage.sh rds-ping
+./local/scripts/manage.sh rds-migrate --verify   # 可选校验
+
+# 会话/组织技能包/KB/工作区 → hub_fs_objects（排除 venv/cache；单文件默认 ≤16MB）
+./local/scripts/manage.sh rds-sync-content --all
+./local/scripts/manage.sh rds-sync-content --stats
+
+# 云侧备份策略（无 AK 时看控制台步骤）
+./local/scripts/manage.sh rds-backup-policy console-hint
+# 有 RAM AK（local/secrets/aliyun.env）时：
+./local/scripts/manage.sh rds-backup-policy status
+./local/scripts/manage.sh rds-backup-policy ensure --retention 14
+
+./local/scripts/manage.sh remove-rds-dump-cron    # 去掉本机 dump 轮询
+./local/scripts/manage.sh restart                 # 加载 mysql 驱动
+```
+
+脚本：
+
+| 脚本 | 作用 |
+|------|------|
+| `sql/beeagent_hub_schema_mysql.sql` | 控制面 MySQL DDL |
+| `sql/beeagent_hub_content_mysql.sql` | 内容表 `hub_fs_objects` DDL |
+| `rds_migrate_control.py` | 历史 SQLite 控制面灌数 |
+| `rds_sync_content.py` | 会话/工作区/技能包/KB → RDS |
+| `rds_backup_policy.py` | 云自动备份策略 |
+| `rds_backup.py` | 应急 mysqldump |
+| `rds_proxy.py` | 运维探测 |
 
 相关文档：
 

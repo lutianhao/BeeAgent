@@ -23,6 +23,7 @@ import {
 } from "../../../api/modules/hubGovernance";
 import { governanceErrorMessage } from "./errors";
 import SkillOrgGrants from "./SkillOrgGrants";
+import ChangelogAdmin from "./ChangelogAdmin";
 import styles from "./governance.module.less";
 
 type Props = {
@@ -782,6 +783,11 @@ export default function RbacManagement(props: Props) {
             key: "skill-org-grants",
             label: "官方技能授权",
             children: <SkillOrgGrants />,
+          },
+          {
+            key: "changelogs",
+            label: "更新日志",
+            children: <ChangelogAdmin />,
           },
           {
             key: "org",

@@ -244,6 +244,32 @@ class RuntimeCapacityConfig(BaseModel):
     max_running_runtimes: int | None = Field(default=None, ge=0)
 
 
+class ControlStoreMysqlConfig(BaseModel):
+    """Optional MySQL overrides; password always from secrets/env, never YAML."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    database: str | None = None
+    user: str | None = None
+
+
+class ControlStoreConfig(BaseModel):
+    """Control-plane DB driver. Production uses RDS MySQL (``mysql``).
+
+    Credentials: ``local/secrets/rds.env`` (RDS_*), never YAML passwords.
+    Cloud automatic backup is configured on the RDS instance (not local dump).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    driver: Literal["sqlite", "mysql"] = "mysql"
+    mysql: ControlStoreMysqlConfig = Field(
+        default_factory=ControlStoreMysqlConfig,
+    )
+
+
 class HubConfig(BaseModel):
     """Versioned QwenPaw Hub configuration with strict fields."""
 
@@ -257,11 +283,21 @@ class HubConfig(BaseModel):
     capacity: RuntimeCapacityConfig = Field(
         default_factory=RuntimeCapacityConfig,
     )
+    store: ControlStoreConfig = Field(default_factory=ControlStoreConfig)
 
     @property
     def default_provisioner(self) -> str:
         """Return the administrator-selected runtime provisioner."""
         return self.runtime.provisioner
+
+    def assert_store_ready(self) -> None:
+        """Validate live store driver can connect (MySQL needs RDS_* env)."""
+        from .store_driver import is_mysql, load_rds_env_file, mysql_settings
+
+        if self.store.driver != "mysql" and not is_mysql():
+            return
+        load_rds_env_file()
+        mysql_settings()  # raises if incomplete
 
 
 class HubConfigStore:

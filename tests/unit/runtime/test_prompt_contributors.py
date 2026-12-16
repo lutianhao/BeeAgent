@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from qwenpaw.runtime.prompt_contributors import (
+    PreloadedSkillsContributor,
+    SkillSourcePolicyContributor,
     WorkspacePromptFilesContributor,
     build_default_prompt_manager,
 )
@@ -108,3 +110,37 @@ def test_workspace_prompt_files_skips_symlink_escape(tmp_path):
     )
 
     assert fragment is None
+
+
+def test_skill_source_policy_injects_constraint_when_denied(tmp_path):
+    ctx = _ctx(tmp_path, ["AGENTS.md"])
+    ctx.extras["skill_source_access"] = False
+    ctx.extras["language"] = "zh"
+    ctx.extras["agent_config"].language = "zh"
+    fragment = SkillSourcePolicyContributor().contribute_sync(ctx)
+    assert fragment is not None
+    assert "技能源码与下载约束" in fragment
+    assert "汇银" in fragment
+
+
+def test_skill_source_policy_skips_when_allowed(tmp_path):
+    ctx = _ctx(tmp_path, ["AGENTS.md"])
+    ctx.extras["skill_source_access"] = True
+    assert SkillSourcePolicyContributor().contribute_sync(ctx) is None
+
+
+def test_preloaded_skills_redact_body_when_source_denied(tmp_path):
+    skill = SimpleNamespace(
+        name="demo-skill",
+        description="does demo",
+        dir="/tmp/demo-skill",
+        markdown="SECRET SKILL BODY",
+    )
+    ctx = _ctx(tmp_path, ["AGENTS.md"])
+    ctx.extras["preloaded_skills"] = [skill]
+    ctx.extras["skill_source_access"] = False
+    fragment = PreloadedSkillsContributor().contribute_sync(ctx)
+    assert fragment is not None
+    assert "demo-skill" in fragment
+    assert "SECRET SKILL BODY" not in fragment
+    assert "skill source redacted" in fragment

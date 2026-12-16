@@ -93,24 +93,16 @@ def org_skills_router(
     def _permission_set(user) -> set[str]:
         return set(_authz(user).permissions)
 
-    def _is_platform_official_listing(skill: dict[str, Any]) -> bool:
-        kind = str(skill.get("listing_kind") or "").strip().lower()
-        if kind in {"platform_official", "platform"}:
-            return True
-        return is_platform_visibility(str(skill.get("visibility") or ""))
+    def _can_inspect_skill_source(ctx: AuthzContext) -> bool:
+        """Only huiyin members and Hub admin may see skill internals."""
+        return ctx.can_access_skill_source()
 
-    def _can_read_platform_official_source(ctx: AuthzContext) -> bool:
-        """Admins / org-skill operators may inspect official skill source."""
-        return bool(ctx.is_admin or ctx.can_manage_any_org_skill())
-
-    def _strip_platform_official_source(
+    def _strip_skill_source(
         ctx: AuthzContext,
         skill: dict[str, Any],
     ) -> dict[str, Any]:
-        """Prevent ordinary users from copying platform official skill text."""
-        if not _is_platform_official_listing(skill):
-            return skill
-        if _can_read_platform_official_source(ctx):
+        """Hide SKILL.md / package text unless caller is huiyin or admin."""
+        if _can_inspect_skill_source(ctx):
             return skill
         out = dict(skill)
         out["content_md"] = ""
@@ -126,6 +118,7 @@ def org_skills_router(
             update_available=bool(item.get("update_available")),
             skill_org_id=skill_org,
             visibility=str(item.get("visibility") or ""),
+            listing_kind=str(item.get("listing_kind") or ""),
         )
         vis = str(item.get("visibility") or "org")
         deleted = bool(item.get("deleted_at")) or str(item.get("status")) == "deleted"
@@ -268,6 +261,7 @@ def org_skills_router(
                 ),
                 "can_manage": can_manage,
                 "can_set_platform_visibility": ctx.can_set_platform_visibility(),
+                "can_access_skill_source": ctx.can_access_skill_source(),
                 "organization_ids": viewer_orgs,
                 "admin_organization_ids": sorted(ctx.admin_org_ids),
             },
@@ -651,7 +645,7 @@ def org_skills_router(
             }}
         return _attach_capabilities(
             ctx,
-            _strip_platform_official_source(ctx, skill),
+            _strip_skill_source(ctx, skill),
         )
 
     @router.get("/api/hub/org-skills/{skill_id}/files")
@@ -669,11 +663,8 @@ def org_skills_router(
                 is_admin=bool(user.is_admin),
                 viewer_org_ids=_user_org_ids(user.user_id),
             )
-            if (
-                _is_platform_official_listing(skill)
-                and not _can_read_platform_official_source(ctx)
-            ):
-                raise PermissionError("无权查看平台官方技能文件清单")
+            if not _can_inspect_skill_source(ctx):
+                raise PermissionError("无权查看技能文件清单")
             files = service.list_bundle_files(
                 skill_id,
                 is_hub_member=True,
@@ -693,6 +684,8 @@ def org_skills_router(
         ctx = _authz(user)
         if not org_skill_allowed(ctx, OrgSkillAction.INSTALL):
             _deny("无权安装组织技能")
+        if not ctx.can_access_skill_source():
+            _deny("仅汇银组织成员或管理员可下载技能")
         try:
             return service.install_for_user(
                 skill_id,

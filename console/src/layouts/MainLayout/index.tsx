@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { lazy, Suspense, useCallback, useMemo } from "react";
 import { Layout, Spin } from "antd";
 import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -29,6 +29,8 @@ import {
 import { HubModeContext } from "../../contexts/HubModeContext";
 import { SettingsSearchNavigation } from "../../pages/SettingsCenter/SettingsSearchNavigation";
 import { usePluginSettingsNavigation } from "../../pages/SettingsCenter/usePluginSettingsNavigation";
+
+const ChangelogWatcher = lazy(() => import("../../components/ChangelogWatcher"));
 
 const { Content } = Layout;
 
@@ -189,6 +191,11 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
           </Content>
         </Layout>
         <Slot name="overlay.global" kind="fill" />
+        {hubMode ? (
+          <Suspense fallback={null}>
+            <ChangelogWatcher />
+          </Suspense>
+        ) : null}
       </Layout>
     </HubModeContext.Provider>
   );

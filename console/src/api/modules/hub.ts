@@ -385,6 +385,47 @@ export const hubApi = {
   meEntitlements: () => request<HubEntitlements>("/hub/me/entitlements"),
   meConsoleProfile: () =>
     request<HubConsoleProfile>("/hub/me/console-profile"),
+  listChangelogs: (limit = 50) =>
+    request<{ items: HubChangelog[] }>(
+      `/hub/changelogs?limit=${encodeURIComponent(String(limit))}`,
+    ),
+  latestChangelog: () =>
+    request<{ item: HubChangelog | null }>("/hub/changelogs/latest"),
+  markChangelogRead: (changelogId: string) =>
+    request<{ ok: boolean; changelog_id: string }>(
+      `/hub/changelogs/${encodeURIComponent(changelogId)}/read`,
+      { method: "POST" },
+    ),
+  adminListChangelogs: (limit = 100) =>
+    request<{ items: HubChangelog[] }>(
+      `/hub/admin/changelogs?limit=${encodeURIComponent(String(limit))}`,
+    ),
+  adminCreateChangelog: (body: {
+    title: string;
+    body: string;
+    version?: string;
+    publish?: boolean;
+  }) =>
+    request<HubChangelog>("/hub/admin/changelogs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  adminUpdateChangelog: (
+    changelogId: string,
+    body: {
+      title?: string;
+      body?: string;
+      version?: string;
+      status?: "draft" | "published";
+    },
+  ) =>
+    request<HubChangelog>(
+      `/hub/admin/changelogs/${encodeURIComponent(changelogId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+    ),
   meOrganizations: () =>
     request<{
       organizations: Array<{
@@ -700,6 +741,21 @@ export interface HubConsoleFeatures {
   platform_visibility?: boolean;
   /** Customer-facing console: quieter defaults (approval OFF, no slash menu). */
   restricted_customer?: boolean;
+  /** Download / inspect skill package internals (huiyin ∪ Hub admin). */
+  skill_source_access?: boolean;
+}
+
+export interface HubChangelog {
+  changelog_id: string;
+  version?: string;
+  title: string;
+  body: string;
+  status: "draft" | "published" | string;
+  published_at?: string | null;
+  created_by?: string;
+  created_at?: string;
+  updated_at?: string;
+  unseen?: boolean;
 }
 
 export interface HubConsoleProfile extends HubEntitlements {
@@ -790,6 +846,8 @@ export interface HubOrgSkillCapabilities {
   can_restore?: boolean;
   can_set_platform_visibility?: boolean;
   can_mark_org_official?: boolean;
+  /** Inspect SKILL.md / bundle files (huiyin ∪ admin ∪ owner). */
+  can_inspect_source?: boolean;
   is_platform_visibility?: boolean;
 }
 

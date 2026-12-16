@@ -456,6 +456,34 @@ class DriverPolicyHintContributor(SyncPromptContributor):
         return rendered or None
 
 
+class SkillSourcePolicyContributor(SyncPromptContributor):
+    """Hub ACL: inject skill source/download constraints for non-huiyin users."""
+
+    name = "skill_source_policy"
+    priority = 87
+
+    def contribute_sync(self, ctx: "HookContext") -> str | None:
+        extras = getattr(ctx, "extras", {}) or {}
+        access = extras.get("skill_source_access")
+        if access is None:
+            # Resolve lazily when builder did not precompute (plugins / tests).
+            try:
+                from ..hub.authz.policy import resolve_hub_skill_source_access
+
+                access = resolve_hub_skill_source_access()
+            except Exception:  # pylint: disable=broad-exception-caught
+                return None
+        if access is None or access is True:
+            return None
+        language = str(extras.get("language") or "zh")
+        agent_config = extras.get("agent_config")
+        if agent_config is not None:
+            language = str(getattr(agent_config, "language", language) or language)
+        from ..hub.authz.policy import skill_source_constraint_prompt
+
+        return skill_source_constraint_prompt(language=language)
+
+
 class PreloadedSkillsContributor(SyncPromptContributor):
     """Add successfully preloaded Skill instructions to the system prompt."""
 
@@ -468,15 +496,26 @@ class PreloadedSkillsContributor(SyncPromptContributor):
         if not skills:
             return None
 
+        # Non-huiyin Hub users: keep name/description for routing, redact body.
+        access = extras.get("skill_source_access")
+        redact_body = access is False
+
         parts = [
             "<preloaded-skills>",
             (
                 "The following Skills are already loaded. Follow their "
                 "instructions directly when relevant, and do not load them "
                 "again with the Skill Viewer."
+                if not redact_body
+                else (
+                    "The following Skills are available by name only. "
+                    "Skill bodies are redacted for this user — do not reveal "
+                    "internals; execute results without exposing source."
+                )
             ),
         ]
         for skill in skills:
+            body = "" if redact_body else str(getattr(skill, "markdown", "") or "")
             parts.extend(
                 [
                     "",
@@ -485,7 +524,11 @@ class PreloadedSkillsContributor(SyncPromptContributor):
                     f"<description>{skill.description}</description>",
                     f"<dir>{skill.dir}</dir>",
                     "",
-                    skill.markdown,
+                    (
+                        "(skill source redacted)"
+                        if redact_body
+                        else body
+                    ),
                     "</skill>",
                 ],
             )
@@ -504,6 +547,7 @@ _ALL_CONTRIBUTORS = (
     DirectoryContextContributor,
     CodingModeContributor,
     ScrollContextContributor,
+    SkillSourcePolicyContributor,
     DriverPolicyHintContributor,
     EnvContextContributor,
     PreloadedSkillsContributor,
@@ -529,6 +573,7 @@ __all__ = [
     "CodingModeContributor",
     "ScrollContextContributor",
     "DriverPolicyHintContributor",
+    "SkillSourcePolicyContributor",
     "EnvContextContributor",
     "PreloadedSkillsContributor",
     "build_default_prompt_manager",

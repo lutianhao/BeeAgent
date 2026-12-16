@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -28,20 +27,15 @@ from . import store
 
 
 class RbacService:
-    """Resolve permissions/quotas against Hub control.db."""
+    """Resolve permissions/quotas against Hub control store (SQLite/RDS)."""
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = Path(database_path)
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            self.database_path,
-            check_same_thread=False,
-            timeout=60.0,
-        )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+    def _connect(self) -> Any:
+        from ..database import connect_hub_database
+
+        return connect_hub_database(self.database_path)
 
     def ensure_schema(self) -> None:
         with self._connect() as connection:

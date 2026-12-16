@@ -35,14 +35,9 @@ def organizations_router(
     router = APIRouter(tags=["beeagent-organizations"])
 
     def _connect():
-        import sqlite3
+        from ..database import connect_hub_database
 
-        connection = sqlite3.connect(
-            str(database_path),
-            check_same_thread=False,
-        )
-        connection.row_factory = sqlite3.Row
-        return connection
+        return connect_hub_database(database_path)
 
     def _authz(user: HubUser) -> AuthzContext:
         if rbac is None:

@@ -97,6 +97,79 @@ def _read_session_json(path: str) -> dict:
     return _safe_json_loads(content, path)
 
 
+def _session_rel_under_working(session_path: str, save_dir: str) -> tuple[str, str] | None:
+    """Return (runtime_id, rel_path under working/) for RDS content keying."""
+    try:
+        from qwenpaw.hub.content_store import infer_runtime_id
+
+        path = Path(session_path).resolve()
+        rid = infer_runtime_id(path)
+        if not rid:
+            return None
+        parts = path.parts
+        if "working" not in parts:
+            return None
+        idx = parts.index("working")
+        rel = Path(*parts[idx + 1 :]).as_posix()
+        return rid, rel
+    except Exception:
+        return None
+
+
+def _mirror_session_to_rds(session_path: str, save_dir: str) -> None:
+    """Best-effort dual-write of session JSON into RDS hub_fs_objects."""
+    try:
+        from qwenpaw.hub.content_store import (
+            KIND_SESSION,
+            HubContentStore,
+            content_store_enabled,
+        )
+
+        if not content_store_enabled():
+            return
+        meta = _session_rel_under_working(session_path, save_dir)
+        if meta is None:
+            return
+        rid, rel = meta
+        path = Path(session_path)
+        if not path.is_file():
+            return
+        HubContentStore().put(
+            kind=KIND_SESSION,
+            scope_id=rid,
+            rel_path=rel,
+            data=path.read_bytes(),
+            content_type="application/json",
+        )
+    except Exception as exc:
+        logger.warning("RDS session mirror failed for %s: %s", session_path, exc)
+
+
+def _restore_session_from_rds(session_path: str, save_dir: str) -> None:
+    """If local session file is missing, try materialize from RDS."""
+    try:
+        from qwenpaw.hub.content_store import (
+            KIND_SESSION,
+            HubContentStore,
+            content_store_enabled,
+        )
+
+        if not content_store_enabled():
+            return
+        meta = _session_rel_under_working(session_path, save_dir)
+        if meta is None:
+            return
+        rid, rel = meta
+        HubContentStore().materialize(
+            kind=KIND_SESSION,
+            scope_id=rid,
+            rel_path=rel,
+            dest=Path(session_path),
+        )
+    except Exception as exc:
+        logger.warning("RDS session restore failed for %s: %s", session_path, exc)
+
+
 def migrate_legacy_weixin_session_files(save_dir: str) -> None:
     """Rename legacy ``weixin--`` session files to the ``wechat--`` form.
 
@@ -300,6 +373,8 @@ class SafeJSONSession:
                 indent=None,
             )
 
+        await run_sync_io(_mirror_session_to_rds, session_save_path, self.save_dir)
+
         logger.info(
             "Saved session state to %s successfully.",
             session_save_path,
@@ -326,7 +401,18 @@ class SafeJSONSession:
                 session_save_path,
             )
         except FileNotFoundError:
-            states = None
+            await run_sync_io(
+                _restore_session_from_rds,
+                session_save_path,
+                self.save_dir,
+            )
+            try:
+                states = await run_sync_io(
+                    _read_session_json,
+                    session_save_path,
+                )
+            except FileNotFoundError:
+                states = None
         if states is not None:
             for name, state_module in state_modules_mapping.items():
                 if name in states:
@@ -404,6 +490,8 @@ class SafeJSONSession:
                 states,
                 indent=None,
             )
+
+        await run_sync_io(_mirror_session_to_rds, session_save_path, self.save_dir)
 
         logger.info(
             "Updated session state key '%s' in %s successfully.",

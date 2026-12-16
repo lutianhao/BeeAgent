@@ -659,7 +659,8 @@ def search_chunks(
             ).fetchall()
         if rows:
             return [_hit_row(row) for row in rows]
-    except sqlite3.OperationalError:
+    except Exception:
+        # FTS5 is SQLite-only; RDS MySQL uses LIKE fallback below.
         pass
 
     # LIKE fallback: unicode61 FTS often misses Chinese phrases; match any token.

@@ -311,7 +311,8 @@ export function useMarketSearch(options?: {
     ) => {
       const seq = ++requestSeqRef.current;
       if (!append) {
-        setResults([]);
+        // Keep previous cards while reloading so the panel does not jump to
+        // the top after install / refresh (stale-while-revalidate).
         setErrors([]);
         setHasMore(false);
         setTotalCount(0);
