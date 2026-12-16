@@ -63,13 +63,14 @@ export function InstalledSkillsPanel({
           OFFICIAL_SKILL_SET,
         );
         const isOfficial = source === "official";
+        const isOrg = source === "org";
         const specialized =
           isOfficial ||
-          isSpecializedPickerSkill(skill) ||
-          Boolean(org?.installed);
+          isOrg ||
+          isSpecializedPickerSkill(skill);
         if (!specialized) continue;
-        // Show if enabled OR was installed from org (even if disabled).
-        if (!skill.enabled && !org?.installed && !isOfficial) continue;
+        // Show if enabled OR belongs to an org listing (even if disabled).
+        if (!skill.enabled && !isOfficial && !isOrg) continue;
         next.push({
           name: skill.name,
           displayName: org?.display_name || skill.name,

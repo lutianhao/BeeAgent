@@ -34,6 +34,16 @@ describe("resolveInstalledSkillSource", () => {
     ).toBe("org");
   });
 
+  it("labels org-listed skill as org even when org record is not installed locally", () => {
+    expect(
+      resolveInstalledSkillSource(
+        "quanshang-xinxi-fenlei",
+        orgSkill({ listing_kind: "org", installed: false }),
+        OFFICIAL,
+      ),
+    ).toBe("org");
+  });
+
   it("labels installed org_official listing as org", () => {
     expect(
       resolveInstalledSkillSource(

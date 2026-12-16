@@ -80,17 +80,20 @@ export function isOrgSkillPlatformOfficial(skill: HubOrgSkill): boolean {
 }
 
 /**
- * Installed skill badge source. Installed org listings win over the bundled
- * official-name list so org-listed skills (listing_kind=org/org_official) are
- * not mislabeled "官方"; only platform-official listings keep the badge.
+ * Installed skill badge source. An existing org listing record wins over the
+ * bundled official-name list (regardless of its per-user `installed` flag) so
+ * org-listed skills (listing_kind=org/org_official) are not mislabeled "官方";
+ * only platform-official listings keep the badge.
  */
 export function resolveInstalledSkillSource(
   name: string,
   org: HubOrgSkill | undefined,
   officialNames: ReadonlySet<string>,
 ): "org" | "official" | "other" {
-  if (org?.installed) {
-    return isOrgSkillPlatformOfficial(org) ? "official" : "org";
+  if (org) {
+    const kind = orgSkillListingKind(org);
+    if (kind === "org" || kind === "org_official") return "org";
+    if (kind === "platform_official" || kind === "platform") return "official";
   }
   if (officialNames.has(name)) return "official";
   return org ? "org" : "other";
