@@ -60,18 +60,48 @@ function listingKindLabel(kind: string | undefined): string {
   return "组织上架";
 }
 
-export function orgSkillToMarketResult(skill: HubOrgSkill): MarketResult {
+export function orgSkillListingKind(skill: HubOrgSkill): string {
   const visKey =
     skill.visibility === "personal" || skill.visibility === "platform" || skill.visibility === "public"
       ? skill.visibility
       : "org";
-  const listingKind = String(skill.listing_kind || "").trim() || (
+  return String(skill.listing_kind || "").trim() || (
     visKey === "personal"
       ? "personal"
       : visKey === "platform" || visKey === "public"
         ? "platform_official"
         : "org"
   );
+}
+
+export function isOrgSkillPlatformOfficial(skill: HubOrgSkill): boolean {
+  const kind = orgSkillListingKind(skill);
+  return kind === "platform_official" || kind === "platform";
+}
+
+/**
+ * Installed skill badge source. Installed org listings win over the bundled
+ * official-name list so org-listed skills (listing_kind=org/org_official) are
+ * not mislabeled "官方"; only platform-official listings keep the badge.
+ */
+export function resolveInstalledSkillSource(
+  name: string,
+  org: HubOrgSkill | undefined,
+  officialNames: ReadonlySet<string>,
+): "org" | "official" | "other" {
+  if (org?.installed) {
+    return isOrgSkillPlatformOfficial(org) ? "official" : "org";
+  }
+  if (officialNames.has(name)) return "official";
+  return org ? "org" : "other";
+}
+
+export function orgSkillToMarketResult(skill: HubOrgSkill): MarketResult {
+  const visKey =
+    skill.visibility === "personal" || skill.visibility === "platform" || skill.visibility === "public"
+      ? skill.visibility
+      : "org";
+  const listingKind = orgSkillListingKind(skill);
   const stats: Record<string, string | number> = {
     visibility: visibilityLabel(skill.visibility),
     visibility_key: visKey,

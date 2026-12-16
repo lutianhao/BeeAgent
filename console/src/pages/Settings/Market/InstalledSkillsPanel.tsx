@@ -10,7 +10,10 @@ import {
   isSpecializedPickerSkill,
 } from "../../../stores/skillPickerStore";
 import type { SkillSpec } from "../../../api/types";
-import { orgSkillCategoryLabel } from "./orgMarketSource";
+import {
+  orgSkillCategoryLabel,
+  resolveInstalledSkillSource,
+} from "./orgMarketSource";
 import styles from "./InstalledSkillsPanel.module.less";
 
 interface InstalledRow {
@@ -53,8 +56,13 @@ export function InstalledSkillsPanel({
       const next: InstalledRow[] = [];
       for (const skill of list as SkillSpec[]) {
         if (!skill?.name) continue;
-        const isOfficial = OFFICIAL_SKILL_SET.has(skill.name);
         const org = orgByName.get(skill.name);
+        const source = resolveInstalledSkillSource(
+          skill.name,
+          org,
+          OFFICIAL_SKILL_SET,
+        );
+        const isOfficial = source === "official";
         const specialized =
           isOfficial ||
           isSpecializedPickerSkill(skill) ||
@@ -69,7 +77,7 @@ export function InstalledSkillsPanel({
           category: org?.category,
           version: org?.version_text || skill.version_text,
           enabled: Boolean(skill.enabled),
-          source: isOfficial ? "official" : org ? "org" : "other",
+          source,
           orgSkillId: org?.installed ? org.skill_id : undefined,
         });
       }
