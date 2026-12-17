@@ -39,7 +39,8 @@ const mocks = vi.hoisted(() => ({
   sessionList: [] as unknown[],
   isSessionSwitching: false,
   getEffectiveSessionId: vi.fn(
-    (id: string, realId?: string | null) => realId ?? `real-${id}`,
+    (id: string, realId?: string | null) =>
+      realId ?? (id.startsWith("real-") ? id : `real-${id}`),
   ),
   startNewSwitch: vi.fn(() => new AbortController()),
   preloadSession: vi.fn().mockResolvedValue({ realId: "real-s-1" }),
@@ -654,7 +655,7 @@ describe("Sidebar", () => {
     expect(quickSettings).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("handles session clicks by navigating to the resolved session path", async () => {
+  it("handles session clicks by navigating immediately and canonicalizing after preload", async () => {
     mocks.preloadSession.mockResolvedValueOnce({ realId: "uuid-1" });
     renderSidebar();
     const openBtn = await screen.findByTestId("sl-click");
@@ -664,6 +665,8 @@ describe("Sidebar", () => {
       "s-1",
       expect.any(AbortSignal),
     );
+    // The target route is applied before the history preload resolves.
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
     await waitFor(() => {
       expect(screen.getByTestId("probe-path").textContent).toContain("uuid-1");
     });
@@ -671,18 +674,56 @@ describe("Sidebar", () => {
     expect(mocks.finishSessionSwitch).toHaveBeenCalled();
   });
 
-  it("clears the sidebar switch on an identity abort without navigating", async () => {
+  it("navigates immediately while the target history is still preloading", async () => {
+    let finishPreload!: (value: { realId: string }) => void;
+    mocks.preloadSession.mockReturnValueOnce(
+      new Promise<{ realId: string }>((resolve) => {
+        finishPreload = resolve;
+      }),
+    );
+    const onDone = vi.fn();
+    window.addEventListener("qwenpaw:sidebar-switch-done", onDone);
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("sl-click"));
+
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
+    expect(mocks.finishSessionSwitch).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishPreload({ realId: "real-s-1" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.finishSessionSwitch).toHaveBeenCalledOnce());
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
+    window.removeEventListener("qwenpaw:sidebar-switch-done", onDone);
+  });
+
+  it("repeated clicks on the pending target do not restart its preload", async () => {
+    mocks.preloadSession.mockReturnValueOnce(new Promise(() => {}));
+    renderSidebar();
+    const openBtn = await screen.findByTestId("sl-click");
+    fireEvent.click(openBtn);
+    mocks.isSessionSwitching = true;
+    fireEvent.click(openBtn);
+
+    expect(mocks.startNewSwitch).toHaveBeenCalledTimes(1);
+    expect(mocks.preloadSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
+  });
+
+  it("keeps the immediate navigation on an identity abort and releases the switch", async () => {
     mocks.preloadSession.mockRejectedValueOnce(
       new DOMException("Identity changed", "AbortError"),
     );
     const onDone = vi.fn();
     window.addEventListener("qwenpaw:sidebar-switch-done", onDone);
     renderSidebar();
-    const pathBefore = screen.getByTestId("probe-path").textContent;
     fireEvent.click(await screen.findByTestId("sl-click"));
 
     await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
-    expect(screen.getByTestId("probe-path").textContent).toBe(pathBefore);
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
     expect(mocks.finishSessionSwitch).toHaveBeenCalledOnce();
     window.removeEventListener("qwenpaw:sidebar-switch-done", onDone);
   });
@@ -699,6 +740,21 @@ describe("Sidebar", () => {
     });
     expect(mocks.getEffectiveSessionId).toHaveBeenCalledWith("s-1");
     expect(mocks.finishSessionSwitch).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing when clicking the already active conversation", async () => {
+    renderWithProviders(
+      <>
+        <Sidebar selectedKey="core.workspace" />
+        <LocationProbe />
+      </>,
+      { initialEntries: ["/chat/real-s-1"] },
+    );
+    fireEvent.click(await screen.findByTestId("sl-click"));
+
+    expect(mocks.startNewSwitch).not.toHaveBeenCalled();
+    expect(mocks.preloadSession).not.toHaveBeenCalled();
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
   });
 
   it("dispatches the new-chat flow from the session list", async () => {
@@ -738,17 +794,18 @@ describe("Sidebar", () => {
     );
 
     fireEvent.click(await screen.findByTestId("sl-click"));
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
     mocks.isSessionSwitching = true;
     fireEvent.click(screen.getByRole("button", { name: "New task" }));
     expect(controller.signal.aborted).toBe(true);
     expect(onDone).toHaveBeenCalledOnce();
-    expect(screen.getByTestId("probe-path").textContent).toBe("/chat");
 
     await act(async () => {
       completePreload({ realId: "old-session" });
       await pending;
     });
-    expect(screen.getByTestId("probe-path").textContent).toBe("/chat");
+    // The aborted switch must not override the route opened afterwards.
+    expect(screen.getByTestId("probe-path").textContent).toBe("/chat/real-s-1");
     window.removeEventListener("qwenpaw:sidebar-switch-done", onDone);
     sessionStorage.removeItem("qwenpaw_pending_new_chat");
   });

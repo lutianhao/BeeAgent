@@ -44,7 +44,7 @@ import { clearAuthToken, getApiToken } from "../api/config";
 import { authApi } from "../api/modules/auth";
 import api from "../api";
 import { useSidebarStore } from "../stores/sidebarStore";
-import { buildChatPath } from "../utils/sessionRoute";
+import { buildChatPath, getSessionIdFromPath } from "../utils/sessionRoute";
 import { addRouterBasename, getOsRootHref } from "../utils/navigationMode";
 import { openExternalLink } from "../utils/openExternalLink";
 import {
@@ -565,27 +565,60 @@ export default function Sidebar({
     );
   }, []);
 
-  /** Preload the selected session while sidebar polling is paused. */
+  /** Path of the session a sidebar switch is still preloading (null = none). */
+  const pendingSwitchTargetRef = useRef<string | null>(null);
+
+  /**
+   * Switch to the clicked session. The route moves immediately so the target
+   * becomes active and shows its loading state without waiting for its history
+   * request (long/running chats can take seconds to load). The preload still
+   * runs to pause sidebar polling and to share the in-flight history request
+   * with the chat view; it only canonicalizes the URL afterwards.
+   */
   const handleSidebarSessionClick = useCallback(
     (sessionId: string) => {
+      const targetId = sessionApi.getEffectiveSessionId(sessionId);
+      const currentId = getSessionIdFromPath(location.pathname);
+      // Repeated clicks on the pending target must not abort and restart its
+      // preload; that used to leave both switches silently aborted.
+      if (
+        sessionApi.isSessionSwitching &&
+        pendingSwitchTargetRef.current === targetId
+      ) {
+        return;
+      }
+      // Clicking the conversation that is already active is a no-op.
+      if (
+        currentId &&
+        !sessionApi.isSessionSwitching &&
+        sessionApi.getEffectiveSessionId(currentId) === targetId
+      ) {
+        return;
+      }
+
       const controller = sessionApi.startNewSwitch();
-      void sessionApi
-        .preloadSession(sessionId, controller.signal)
+      pendingSwitchTargetRef.current = targetId;
+      const preload = sessionApi.preloadSession(sessionId, controller.signal);
+      navigate(buildChatPath(targetId));
+      void preload
         .then(({ realId }) => {
           if (controller.signal.aborted) return;
-          const effectiveId = sessionApi.getEffectiveSessionId(
+          const resolvedId = sessionApi.getEffectiveSessionId(
             sessionId,
             realId,
           );
-          navigate(buildChatPath(effectiveId));
+          if (resolvedId !== targetId) {
+            navigate(buildChatPath(resolvedId), { replace: true });
+          }
         })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          if (error instanceof DOMException && error.name === "AbortError")
-            return;
-          navigate(buildChatPath(sessionApi.getEffectiveSessionId(sessionId)));
+        .catch(() => {
+          // The route already points at the target; the chat view surfaces
+          // history load failures with an error and a retry action.
         })
         .finally(() => {
+          if (pendingSwitchTargetRef.current === targetId) {
+            pendingSwitchTargetRef.current = null;
+          }
           if (!controller.signal.aborted) {
             sessionApi.finishSessionSwitch();
             window.dispatchEvent(
@@ -594,7 +627,7 @@ export default function Sidebar({
           }
         });
     },
-    [navigate],
+    [location.pathname, navigate],
   );
 
   const handleUpdateProfile = async (values: {
