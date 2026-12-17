@@ -639,6 +639,18 @@
   scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
 
+/* Wide mode fills the viewport, so the vendor user-message navigator rail
+ * (`right: max(12px, root - scroll - 24 - 44)`) collapses to 12px and its
+ * 44px track lands on top of the last characters of answer/user lines.
+ * Reserve the rail's track on the right so wrapped text stays clear of it. */
+@media (min-width: 641px) {
+  .chatMessagesArea.wideMode :global {
+    .qwenpaw-chat-anywhere-message-list .qwenpaw-bubble-list {
+      padding-right: calc(var(--chat-wide-gutter) + 56px) !important;
+    }
+  }
+}
+
 .headerSpacer {
   flex: 1 1 0;
   min-width: 0;

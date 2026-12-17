@@ -156,6 +156,23 @@ describe("Chat composer responsive layout styles", () => {
 });
 
 describe("Chat mobile layout styles", () => {
+  it("reserves the navigator rail track on the right in wide mode", () => {
+    const start = stylesSource.indexOf(
+      "/* Wide mode fills the viewport, so the vendor user-message navigator rail",
+    );
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rule = stylesSource.slice(start, stylesSource.indexOf(".headerSpacer", start));
+
+    expect(rule).toContain("@media (min-width: 641px)");
+    expect(rule).toContain(".chatMessagesArea.wideMode :global");
+    expect(rule).toContain(
+      ".qwenpaw-chat-anywhere-message-list .qwenpaw-bubble-list",
+    );
+    expect(rule).toContain(
+      "padding-right: calc(var(--chat-wide-gutter) + 56px) !important",
+    );
+  });
+
   it("keeps a fluid wide-mode gutter across desktop and mobile widths", () => {
     const wideModeStart = stylesSource.indexOf(
       "/* Wide mode follows the available chat width",
