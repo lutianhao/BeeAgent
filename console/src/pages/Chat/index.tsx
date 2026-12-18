@@ -288,10 +288,6 @@ import ChatSenderTabsPanel from "./components/ChatSenderTabsPanel";
 import ComposerAccessibilityLabels from "./components/ComposerAccessibilityLabels";
 import ApprovalQueueOverlay from "./components/ApprovalQueueOverlay";
 import {
-  selectTasksForSession,
-  useBackgroundTasksStore,
-} from "../../stores/backgroundTasksStore";
-import {
   hydrateBackgroundTasksForSession,
   stopBackgroundWatchersNotInSession,
 } from "../../hooks/useBackgroundTaskWatcher";
@@ -472,25 +468,58 @@ function getSubmissionAttachments(
 }
 
 /**
- * Clear the SDK Sender's attachment preview by clicking all remove buttons.
- * Deferred to next tick so React commits pending state updates first.
+ * Clear the SDK Sender's attachment preview cards after the host queues a
+ * message. The SDK owns the attachment list internally and exposes no clear
+ * API, so the previews must be removed through their own remove buttons.
+ * Every button closes over the same committed file list, so clicking all of
+ * them in one tick only dismisses the first card and leaves the rest stuck in
+ * the composer; remove one card per turn so each click sees the committed list.
  */
-function clearSenderAttachments(): void {
-  setTimeout(() => {
-    const senderRoot = document
-      .querySelector('[class*="sender-header"] [class*="attachment-list-card"]')
+const ATTACHMENT_CARD_SELECTOR =
+  '[class*="sender-header"] [class*="attachment-list-card"]';
+const ATTACHMENT_REMOVE_SELECTOR =
+  'button[class*="attachment-list-card-remove"]';
+/** Hard bound: the sender caps attachments, so this only guards a stuck DOM. */
+export const MAX_ATTACHMENT_CLEAR_STEPS = 50;
+
+export function clearSenderAttachments(
+  root: ParentNode = document,
+  schedule: (step: () => void) => void = (step) => {
+    // React commits the removal on a later task than the click; give it time
+    // to paint the leaving card before targeting the next preview.
+    setTimeout(step, 50);
+  },
+): void {
+  let remaining = MAX_ATTACHMENT_CLEAR_STEPS;
+  const step = () => {
+    if (remaining-- <= 0) return;
+    const sender = root
+      .querySelector(ATTACHMENT_CARD_SELECTOR)
       ?.closest('[class*="sender"]');
-    if (senderRoot) {
-      const removeBtns = senderRoot.querySelectorAll<HTMLButtonElement>(
-        'button[class*="attachment-list-card-remove"]',
-      );
-      removeBtns.forEach((btn) => {
-        btn.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true }),
-        );
-      });
-    }
-  }, 0);
+    // Skip cards that are already animating out: their remove button no
+    // longer fires and they keep the slot until the leave motion finishes.
+    // The class selector also matches inner nodes of a card, so only nodes
+    // that own a remove button count as a preview card.
+    const card = Array.from(
+      sender?.querySelectorAll(ATTACHMENT_CARD_SELECTOR) ?? [],
+    ).find(
+      (el) =>
+        !el.className.includes("-motion-leave") &&
+        el.querySelector(ATTACHMENT_REMOVE_SELECTOR),
+    );
+    const button = card?.querySelector<HTMLButtonElement>(
+      ATTACHMENT_REMOVE_SELECTOR,
+    );
+    if (!button) return;
+    button.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    // Let React commit this removal before clicking the next card: the SDK
+    // rebuilds the list from the fileList of its last render, so a second
+    // click in the same tick would be computed from stale props.
+    schedule(step);
+  };
+  schedule(step);
 }
 
 async function startBackgroundQueue(
@@ -1895,16 +1924,9 @@ export default function ChatPage() {
   // Stays false until ownership check completes, preventing a flash of
   // the "other tab is owner" banner on every session switch.
   const isQueueOnlyTab = ownershipResolved && !isOwner;
-  const hasQueueItems = messageQueue.length > 0;
 
   // Backend session id for the background-task panel (list API + store filter).
   const [bgBackendSessionId, setBgBackendSessionId] = useState("");
-  // Count only this session's bg tasks so other sessions don't force empty
-  // sender chrome / layout padding.
-  const bgTaskCount = useBackgroundTasksStore(
-    (s) => selectTasksForSession(s.tasks, bgBackendSessionId).length,
-  );
-  const showSenderBeforeUI = isQueueOnlyTab || hasQueueItems || bgTaskCount > 0;
 
   // Specialized skill / org-KB toggles are global composer state. Reset when
   // switching chats, but keep them when a blank draft becomes a real session
@@ -4709,7 +4731,13 @@ export default function ChatPage() {
         components: { input: LongTextPasteInput },
         beforeSubmit: handleBeforeSubmit,
         allowSpeech: whisperChecked && !whisperEnabled,
-        beforeUI: showSenderBeforeUI ? (
+        // Always render the sender panel slot: ChatSenderTabsPanel
+        // self-subscribes to the queue and background-task stores and returns
+        // null when it has nothing to show. Toggling this slot between
+        // `undefined` and an element rebuilt the whole SDK options object
+        // (re-rendering every bubble and image) on each queue/bg-task
+        // transition while sending.
+        beforeUI: (
           <>
             {isQueueOnlyTab && (
               <Alert
@@ -4732,7 +4760,7 @@ export default function ChatPage() {
               onSkip={handleQueueSkip}
             />
           </>
-        ) : undefined,
+        ),
         prefix: (
           <>
             {/* WorkBuddy / 豆包: + is always the leftmost prefix control. */}
@@ -5258,9 +5286,7 @@ export default function ChatPage() {
     whisperEnabled,
     handleWhisperTranscription,
     isWideMode,
-    hasQueueItems,
     isQueueOnlyTab,
-    showSenderBeforeUI,
     handleQueueRemove,
     handleQueueEdit,
     handleQueueReorder,
@@ -5279,8 +5305,6 @@ export default function ChatPage() {
     terminalEnabled,
     terminalDisabledReason,
     toggleTerminal,
-    isOwner,
-    bgTaskCount,
     bgBackendSessionId,
     queueSessionId,
     chatId,
